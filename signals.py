@@ -184,6 +184,12 @@ def main():
             send(m)
         sent.append(sg["key"])
         json.dump(sent[-500:], open(STATE, "w"))
+        try:
+            lt = json.load(open("latest.json")) if os.path.exists("latest.json") else []
+            lt.append({"t": time.strftime("%Y-%m-%d %H:%M UTC", time.gmtime()), "text": m})
+            json.dump(lt[-8:], open("latest.json", "w"), ensure_ascii=False)
+        except Exception as ex:
+            print("latest.json failed:", repr(ex)[:100])
         time.sleep(4)
 
 
