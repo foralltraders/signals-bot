@@ -133,8 +133,12 @@ def messages(sigs):
 def send(text):
     tok, chat = os.environ["BOT_TOKEN"], os.environ["CHAT_ID"]
     data = urllib.parse.urlencode({"chat_id": chat, "text": text, "disable_web_page_preview": "true"}).encode()
-    with urllib.request.urlopen(urllib.request.Request(f"https://api.telegram.org/bot{tok}/sendMessage", data=data), timeout=25) as r:
-        return json.load(r)
+    try:
+        with urllib.request.urlopen(urllib.request.Request(f"https://api.telegram.org/bot{tok}/sendMessage", data=data), timeout=25) as r:
+            return json.load(r)
+    except urllib.error.HTTPError as e:
+        print("Telegram error:", e.code, e.read().decode()[:300])
+        raise SystemExit(1)
 
 
 def main():
