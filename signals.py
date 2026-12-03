@@ -97,6 +97,8 @@ def scan():
             sigs.append(("break40", "short", 2, False))
         if vm > 0 and c["c"] > hh and c["v"] >= 3 * vm and c["c"] > c["o"]:
             sigs.append(("bv", "long", 3, True))
+        if tr == 1 and c["c"] <= hh and hh - c["c"] <= 0.5 * a[n] and vm > 0 and c["v"] > 1.2 * vm:
+            out.append(dict(key=f"{s}|pre|{hh}", base=base, strat="pre", dir="pre", exp=False, entry=c["c"], level=hh, volx=c["v"] / vm))
         for strat, dr, tgt, exp in sigs:
             sg = 1 if dr == "long" else -1; risk = 2 * a[n]
             out.append(dict(key=f"{s}|{strat}|{c['t']}", base=base, strat=strat, dir=dr, exp=exp, entry=c["c"], stop=c["c"] - sg * risk, target=c["c"] + sg * tgt * risk, tgt=tgt, volx=c["v"] / vm if vm else 0))
@@ -104,6 +106,8 @@ def scan():
 
 
 def block(s):
+    if s["dir"] == "pre":
+        return f"👀 تنبيه مبكر (موش دخول) | {s['base']}/USDT\nالسعر قريب من قمة 40 شمعة (4 ساعات)، الاتجاه اليومي صاعد، والفوليوم {s['volx']:.1f}x\nالقمة اللي نراقبوها: {fmt(s['level'])} | السعر الحالي: {fmt(s['entry'])}"
     side = "شراء" if s["dir"] == "long" else "إعداد هابط (للمعرفة)"
     name = "اختراق 40" if s["strat"] == "break40" else "اختراق القمة + الفوليوم (تجريبي)"
     t = f"{s['base']}/USDT | {side} | {name}\nسعر الدخول: {fmt(s['entry'])}\nاختياري: وقف {fmt(s['stop'])} | هدف ({s['tgt']}R) {fmt(s['target'])}"
@@ -113,14 +117,16 @@ def block(s):
 
 
 def foot(s):
+    if s["dir"] == "pre":
+        return "تنبيه للمتابعة برك، موش إشارة دخول. نستنو غلق شمعة 4 ساعات فوق القمة. حوالي نصفها تخترق في شمعتين والباقي لا. تعليمي فقط، موش نصيحة مالية."
     if s["strat"] == "bv":
         return "تجريبي: ما ثبتش في الاختبار، موش وعد بالربح. الوقف والهدف اختياريين. تعليمي فقط، موش نصيحة مالية، والتداول فيه مخاطرة."
     return "اختراق 40: اختبار تاريخي حوالي +0.20R لكل صفقة، حافة صغيرة موش مضمونة. الوقف والهدف اختياريين. تعليمي فقط، موش نصيحة مالية، والتداول فيه مخاطرة."
 
 
 def messages(sigs):
-    longs = [s for s in sigs if s["dir"] == "long"]; shorts = [s for s in sigs if s["dir"] != "long"]
-    return [(s, block(s) + "\n\n" + foot(s)) for s in longs + shorts]
+    longs = [s for s in sigs if s["dir"] == "long"]; shorts = [s for s in sigs if s["dir"] == "short"]; pres = [s for s in sigs if s["dir"] == "pre"]
+    return [(s, block(s) + "\n\n" + foot(s)) for s in longs + shorts + pres]
 
 
 def send(text):
@@ -157,7 +163,7 @@ def main():
     for sg, m in messages(new):
         if dry:
             print("--- DRY RUN ---\n" + m)
-            if os.environ.get("CHARTS") == "1":
+            if os.environ.get("CHARTS") == "1" and sg["dir"] != "pre":
                 try:
                     import chart
                     chart.make_chart(sg, candles(sg["base"] + "USDT", "4h", 150), "/tmp/sig.png")
@@ -166,7 +172,7 @@ def main():
                     print("chart failed:", repr(ex)[:200])
             continue
         ok = False
-        if os.environ.get("CHARTS") == "1":
+        if os.environ.get("CHARTS") == "1" and sg["dir"] != "pre":
             try:
                 import chart
                 p = "/tmp/sig.png"
