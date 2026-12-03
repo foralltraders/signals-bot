@@ -2,6 +2,7 @@ name: signals
 on:
   schedule:
     - cron: "6,26 0,4,8,12,16,20 * * *"
+    - cron: "17 * * * *"
   workflow_dispatch:
     inputs:
       dry_run:
@@ -26,6 +27,7 @@ jobs:
       - name: Scan and send
         env:
           CHARTS: "1"
+          TRACK_ONLY: ${{ github.event.schedule == '17 * * * *' && '1' || '0' }}
           BOT_TOKEN: ${{ secrets.BOT_TOKEN }}
           CHAT_ID: ${{ secrets.CHAT_ID }}
           DRY_RUN: ${{ github.event.inputs.dry_run }}
@@ -33,10 +35,7 @@ jobs:
       - name: Save sent state
         if: always()
         run: |
-          if [ -f sent.json ]; then
-            git add latest.json 2>/dev/null || true
-            git config user.name "signals-bot"
-            git config user.email "signals-bot@users.noreply.github.com"
-            git add sent.json
-            git diff --cached --quiet || (git commit -m "update sent state" && git push)
-          fi
+          git config user.name "signals-bot"
+          git config user.email "signals-bot@users.noreply.github.com"
+          for f in latest.json sent.json open.json; do [ -f "$f" ] && git add "$f"; done
+          git diff --cached --quiet || (git commit -m "update sent state" && git pull --rebase -q && git push)
