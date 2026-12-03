@@ -63,15 +63,15 @@ def make_chart(s, cs, path, bars=70):
     ax.scatter([x0], [cs[-1]["l"] if long_ else cs[-1]["h"]], marker="^" if long_ else "v", s=260, color=ecol, edgecolor="white", zorder=6, linewidths=1.2)
     ax.set_xlim(-1, n + 17)
     ax.text(n + 0.3, ent, f" ENTRY {ent:g}", color=ecol, fontsize=11, fontweight="bold", va="bottom", path_effects=[pe.withStroke(linewidth=3, foreground="#060b16")])
-    ax.text(n + 0.3, s["stop"], f" STOP (optional) {s['stop']:g}", color="#ff8a95", fontsize=8, va="center")
-    ax.text(n + 0.3, s["target"], f" TARGET {s['tgt']}R (optional) {s['target']:g}", color="#6ee7a0", fontsize=8, va="center")
+    ax.text(n + 0.3, s["stop"], f" STOP {s['stop']:g}", color="#ff8a95", fontsize=8, va="center")
+    ax.text(n + 0.3, s["target"], f" TARGET {s['tgt']}R {s['target']:g}", color="#6ee7a0", fontsize=8, va="center")
     ax.axhline(s["stop"], color=DN, lw=0.9, ls="--", alpha=0.6); ax.axhline(s["target"], color=UP, lw=0.9, ls="--", alpha=0.6)
     lo = min(min(c["l"] for c in cs), s["stop"], s["target"]); hi = max(max(c["h"] for c in cs), s["stop"], s["target"]); pad = (hi - lo) * 0.05
     ax.set_ylim(lo - pad, hi + pad)
     ax.tick_params(labelbottom=False); av.set_xticks([])
     ax.legend(loc="upper left", facecolor="#0a1424", edgecolor=GRID, labelcolor=FG, fontsize=8)
     av.legend(loc="upper left", facecolor="#0a1424", edgecolor=GRID, labelcolor=FG, fontsize=8)
-    tag = "INFO ONLY  (bearish setup)" if not long_ else ("EXPERIMENTAL" if s.get("exp") else "LONG")
+    tag = "INFO ONLY  (bearish setup)" if not long_ else "LONG"
     fig.text(0.05, 0.935, f"{s['base']}/USDT  ·  4H", color="#f8fafc", fontsize=19, fontweight="bold", path_effects=_glow(2, "#60a5fa"))
     fig.text(0.05, 0.905, tag, color=ecol, fontsize=11, fontweight="bold")
     fig.text(0.95, 0.935, BRAND, color=GOLD, fontsize=13, fontweight="bold", ha="right")
@@ -85,5 +85,5 @@ def make_chart(s, cs, path, bars=70):
     for (x, y) in [(0.22, 0.70), (0.62, 0.45), (0.30, 0.36), (0.74, 0.74), (0.50, 0.18)]:
         fig.text(x, y, f"{BRAND}  {HANDLE}", color="white", alpha=0.07, fontsize=17, fontweight="bold", ha="center", va="center", rotation=22, zorder=10)
     fig.text(0.5, 0.025, f"{BRAND}   |   {HANDLE}   |   t.me/FATSIGNALBOT", color=GOLD, fontsize=10, fontweight="bold", ha="center")
-    fig.text(0.5, 0.005, "Educational only, not financial advice. Do not reuse without permission.", color="#64748b", fontsize=7, ha="center")
+    fig.text(0.5, 0.005, "Do not reuse without permission.", color="#64748b", fontsize=7, ha="center")
     fig.savefig(path, dpi=120); plt.close(fig)
