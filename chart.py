@@ -1,11 +1,14 @@
-"""Chart image for a signal. Own design: candles, EMA20/EMA50, volume with 20-bar average, entry marker."""
+"""Branded chart image for a signal. Own design: glow candles, EMA20/EMA50, volume + 20-bar average, entry marker, repeated brand stamps."""
 import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
-from matplotlib.patches import Rectangle
+import matplotlib.patheffects as pe
+import numpy as np
+from matplotlib.patches import Rectangle, Circle, Polygon
 
-BG, FG, GRID = "#0b1220", "#cbd5e1", "#1e293b"
-UP, DN = "#22c55e", "#ef4444"
+BRAND, HANDLE = "FOR ALL TRADERS", "@FATSIGNALBOT"
+FG, GRID = "#cbd5e1", "#1a2740"
+UP, DN, GOLD, BLUE = "#22e07a", "#ff4d5e", "#fbbf24", "#60a5fa"
 
 
 def _ema(v, n):
@@ -15,43 +18,72 @@ def _ema(v, n):
     return o
 
 
+def _glow(lw, color, base=0.0):
+    return [pe.Stroke(linewidth=lw * 4, foreground=color, alpha=0.10), pe.Stroke(linewidth=lw * 2.2, foreground=color, alpha=0.18), pe.Normal()]
+
+
+def _logo(fig, cx, cy, r, alpha):
+    """Round badge with a rising arrow, in figure coordinates (cx, cy, r in 0-1 units of figure width)."""
+    ax = fig.add_axes([cx - r, cy - r * fig.get_figwidth() / fig.get_figheight(), 2 * r, 2 * r * fig.get_figwidth() / fig.get_figheight()], zorder=20)
+    ax.set_xlim(-1, 1); ax.set_ylim(-1, 1); ax.axis("off"); ax.set_aspect("equal")
+    ax.add_patch(Circle((0, 0), 0.95, fc="#0b1a30", ec=GOLD, lw=2, alpha=alpha))
+    ax.add_patch(Polygon([[-0.55, -0.35], [-0.15, 0.05], [0.05, -0.15], [0.45, 0.35]], closed=False, fill=False, ec=UP, lw=3, alpha=alpha))
+    ax.add_patch(Polygon([[0.25, 0.42], [0.6, 0.45], [0.55, 0.1]], fc=UP, ec=UP, alpha=alpha))
+    ax.text(0, -0.68, "FAT", color=GOLD, fontsize=7, fontweight="bold", ha="center", va="center", alpha=alpha)
+
+
 def make_chart(s, cs, path, bars=70):
-    """s: signal dict (base, dir, entry, stop, target, tgt, exp). cs: closed candles (dicts t,o,h,l,c,v), last one = signal candle."""
-    e20 = _ema([c["c"] for c in cs], 20)[-bars:]; e50 = _ema([c["c"] for c in cs], 50)[-bars:]
+    """s: signal dict (base, dir, entry, stop, target, tgt, exp). cs: closed candles (dicts t,o,h,l,c,v), last = signal candle."""
+    closes = [c["c"] for c in cs]
+    e20 = _ema(closes, 20)[-bars:]; e50 = _ema(closes, 50)[-bars:]
     vols = [c["v"] for c in cs]
     vma = [sum(vols[max(0, i - 19):i + 1]) / len(vols[max(0, i - 19):i + 1]) for i in range(len(vols))][-bars:]
     cs = cs[-bars:]; n = len(cs)
-    fig, (ax, av) = plt.subplots(2, 1, figsize=(9, 9), dpi=110, gridspec_kw={"height_ratios": [4, 1], "hspace": 0.04}, sharex=True)
-    fig.patch.set_facecolor(BG)
+    W, H = 9, 9.6
+    fig = plt.figure(figsize=(W, H), dpi=120)
+    # gradient background
+    bg = fig.add_axes([0, 0, 1, 1], zorder=0); bg.axis("off")
+    g = np.linspace(0, 1, 256).reshape(-1, 1)
+    bg.imshow(g, aspect="auto", cmap=matplotlib.colors.LinearSegmentedColormap.from_list("b", ["#0a1424", "#060b16"]), extent=[0, 1, 0, 1])
+    ax = fig.add_axes([0.05, 0.28, 0.90, 0.60], zorder=2); av = fig.add_axes([0.05, 0.08, 0.90, 0.19], zorder=2, sharex=ax)
     for a in (ax, av):
-        a.set_facecolor(BG); a.tick_params(colors=FG, labelsize=8); a.grid(color=GRID, lw=0.6)
+        a.patch.set_alpha(0); a.tick_params(colors=FG, labelsize=8); a.grid(color=GRID, lw=0.6)
         for sp in a.spines.values(): sp.set_color(GRID)
     for i, c in enumerate(cs):
         col = UP if c["c"] >= c["o"] else DN
-        ax.plot([i, i], [c["l"], c["h"]], color=col, lw=1)
-        ax.add_patch(Rectangle((i - 0.3, min(c["o"], c["c"])), 0.6, max(abs(c["c"] - c["o"]), 1e-12), color=col))
-        av.bar(i, c["v"], width=0.7, color=col, alpha=0.8)
-    ax.plot(range(n), e20, color="#fbbf24", lw=1.4, label="EMA 20")
-    ax.plot(range(n), e50, color="#60a5fa", lw=1.4, label="EMA 50")
-    av.plot(range(n), vma, color="#f8fafc", lw=1.2, label="Vol avg 20")
+        ax.plot([i, i], [c["l"], c["h"]], color=col, lw=1, path_effects=_glow(1, col))
+        ax.add_patch(Rectangle((i - 0.3, min(c["o"], c["c"])), 0.6, max(abs(c["c"] - c["o"]), 1e-12), color=col, path_effects=_glow(1.5, col)))
+        av.bar(i, c["v"], width=0.7, color=col, alpha=0.75)
+    ax.plot(range(n), e20, color=GOLD, lw=1.6, label="EMA 20", path_effects=_glow(1.6, GOLD))
+    ax.plot(range(n), e50, color=BLUE, lw=1.6, label="EMA 50", path_effects=_glow(1.6, BLUE))
+    av.plot(range(n), vma, color="#f8fafc", lw=1.3, label="Volume avg 20")
     long_ = s["dir"] == "long"; ecol = UP if long_ else DN
-    x0 = n - 1; ent = s["entry"]
-    ax.axhline(ent, color=ecol, lw=1.4)
-    ax.scatter([x0], [cs[-1]["l"] if long_ else cs[-1]["h"]], marker="^" if long_ else "v", s=220, color=ecol, edgecolor="white", zorder=5)
-    xr = n + 11
-    ax.set_xlim(-1, xr)
-    ax.text(n + 0.3, ent, f" ENTRY {ent:g}", color=ecol, fontsize=10, fontweight="bold", va="bottom")
-    ax.text(n + 0.3, s["stop"], f" STOP (optional) {s['stop']:g}", color="#f87171", fontsize=8, va="center")
-    ax.text(n + 0.3, s["target"], f" TARGET {s['tgt']}R (optional) {s['target']:g}", color="#4ade80", fontsize=8, va="center")
-    ax.axhline(s["stop"], color="#f87171", lw=0.9, ls="--", alpha=0.7)
-    ax.axhline(s["target"], color="#4ade80", lw=0.9, ls="--", alpha=0.7)
+    ent = s["entry"]; x0 = n - 1
+    ax.axhline(ent, color=ecol, lw=1.6, path_effects=_glow(1.6, ecol))
+    ax.scatter([x0], [cs[-1]["l"] if long_ else cs[-1]["h"]], marker="^" if long_ else "v", s=260, color=ecol, edgecolor="white", zorder=6, linewidths=1.2)
+    ax.set_xlim(-1, n + 17)
+    ax.text(n + 0.3, ent, f" ENTRY {ent:g}", color=ecol, fontsize=11, fontweight="bold", va="bottom", path_effects=[pe.withStroke(linewidth=3, foreground="#060b16")])
+    ax.text(n + 0.3, s["stop"], f" STOP (optional) {s['stop']:g}", color="#ff8a95", fontsize=8, va="center")
+    ax.text(n + 0.3, s["target"], f" TARGET {s['tgt']}R (optional) {s['target']:g}", color="#6ee7a0", fontsize=8, va="center")
+    ax.axhline(s["stop"], color=DN, lw=0.9, ls="--", alpha=0.6); ax.axhline(s["target"], color=UP, lw=0.9, ls="--", alpha=0.6)
     lo = min(min(c["l"] for c in cs), s["stop"], s["target"]); hi = max(max(c["h"] for c in cs), s["stop"], s["target"]); pad = (hi - lo) * 0.05
     ax.set_ylim(lo - pad, hi + pad)
-    tag = "INFO ONLY (bearish setup)" if not long_ else ("EXPERIMENTAL" if s.get("exp") else "LONG")
-    ax.set_title(f"{s['base']}/USDT  4h   |   {tag}", color="#f8fafc", fontsize=14, loc="left", fontweight="bold")
-    ax.legend(loc="upper left", facecolor=BG, edgecolor=GRID, labelcolor=FG, fontsize=8)
-    av.legend(loc="upper left", facecolor=BG, edgecolor=GRID, labelcolor=FG, fontsize=8)
     ax.tick_params(labelbottom=False); av.set_xticks([])
-    fig.text(0.5, 0.5, "ForAllTraders", color="white", alpha=0.05, fontsize=48, ha="center", va="center", rotation=20)
-    fig.text(0.99, 0.005, "Educational only, not financial advice", color="#64748b", fontsize=7, ha="right")
-    fig.savefig(path, facecolor=BG, bbox_inches="tight"); plt.close(fig)
+    ax.legend(loc="upper left", facecolor="#0a1424", edgecolor=GRID, labelcolor=FG, fontsize=8)
+    av.legend(loc="upper left", facecolor="#0a1424", edgecolor=GRID, labelcolor=FG, fontsize=8)
+    tag = "INFO ONLY  (bearish setup)" if not long_ else ("EXPERIMENTAL" if s.get("exp") else "LONG")
+    fig.text(0.05, 0.935, f"{s['base']}/USDT  ·  4H", color="#f8fafc", fontsize=19, fontweight="bold", path_effects=_glow(2, "#60a5fa"))
+    fig.text(0.05, 0.905, tag, color=ecol, fontsize=11, fontweight="bold")
+    fig.text(0.95, 0.935, BRAND, color=GOLD, fontsize=13, fontweight="bold", ha="right")
+    fig.text(0.95, 0.905, HANDLE, color="#e2e8f0", fontsize=11, ha="right")
+    # brand stamps: logo top-left of header, corner of chart, volume panel, plus diagonal tiled text across the chart
+    _logo(fig, 0.60, 0.925, 0.032, 0.95)
+    _logo(fig, 0.10, 0.50, 0.05, 0.14)
+    _logo(fig, 0.50, 0.62, 0.06, 0.10)
+    _logo(fig, 0.82, 0.40, 0.05, 0.14)
+    _logo(fig, 0.90, 0.17, 0.03, 0.40)
+    for (x, y) in [(0.22, 0.70), (0.62, 0.45), (0.30, 0.36), (0.74, 0.74), (0.50, 0.18)]:
+        fig.text(x, y, f"{BRAND}  {HANDLE}", color="white", alpha=0.07, fontsize=17, fontweight="bold", ha="center", va="center", rotation=22, zorder=10)
+    fig.text(0.5, 0.025, f"{BRAND}   |   {HANDLE}   |   t.me/FATSIGNALBOT", color=GOLD, fontsize=10, fontweight="bold", ha="center")
+    fig.text(0.5, 0.005, "Educational only, not financial advice. Do not reuse without permission.", color="#64748b", fontsize=7, ha="center")
+    fig.savefig(path, dpi=120); plt.close(fig)
