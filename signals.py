@@ -2,7 +2,8 @@
 Rules (4h candles, top 30 USDT pairs by 24h volume, Binance public data):
  1) break40: close breaks the 40-bar high (or low) in the direction of the daily trend (EMA20/EMA50). Stop 2 ATR, target 2R.
  2) bv (experimental): close above the 40-bar high, volume >= 3x the 20-bar average, green candle. Stop 2 ATR, target 3R. Long only.
-Env: BOT_TOKEN, CHAT_ID (needed to send), DRY_RUN=1 to print only."""
+Management (all signals): TP1 = 1R (half off, stop moves to entry), TP2 = 2R. Follow-ups are threaded replies (TP1 hit / TP2 hit / Stopped), tracked in open.json.
+Env: TRACK_ONLY=1 to skip the scan and only check open signals. BOT_TOKEN, CHAT_ID (needed to send), DRY_RUN=1 to print only."""
 import json, os, re, sys, time, urllib.request, urllib.parse
 
 API = os.environ.get("BINANCE_API", "https://data-api.binance.vision/api/v3")
@@ -10,6 +11,8 @@ BAD = re.compile(r"(UP|DOWN|BULL|BEAR)USDT$")
 STABLE = re.compile(r"^(USDC|FDUSD|TUSD|USDP|DAI|EUR|EURI|AEUR|USD1|BUSD|UST|USDE|XUSD|PAXG|U|RLUSD|USDT)USDT$")
 TOKENIZED = re.compile(r"^(WBTC|WBETH|BFUSD|SUSDE|GRAM|SOXLB|SOXSB|SNXXB|SNDKB|INTCB|ANTB|XAUT|NVDAB|TSLAB|AAPLB|MSTRB|COINB|CRCLB|HOODB|AMZNB|GOOGLB|METAB|MSFTB|MUB|MARSCOIN|SPCXB|RWUSD)USDT$")
 STATE = "sent.json"
+OPEN = "open.json"
+HOLD_H = 96
 
 
 def get(path):
@@ -101,7 +104,7 @@ def scan():
             out.append(dict(key=f"{s}|pre|{hh}", base=base, strat="pre", dir="pre", exp=False, entry=c["c"], level=hh, volx=c["v"] / vm))
         for strat, dr, tgt, exp in sigs:
             sg = 1 if dr == "long" else -1; risk = 2 * a[n]
-            out.append(dict(key=f"{s}|{strat}|{c['t']}", base=base, strat=strat, dir=dr, exp=exp, entry=c["c"], stop=c["c"] - sg * risk, target=c["c"] + sg * tgt * risk, tgt=tgt, volx=c["v"] / vm if vm else 0))
+            out.append(dict(key=f"{s}|{strat}|{c['t']}", base=base, strat=strat, dir=dr, exp=exp, entry=c["c"], stop=c["c"] - sg * risk, tp1=c["c"] + sg * risk, tp2=c["c"] + sg * 2 * risk, ct=c["ct"], volx=c["v"] / vm if vm else 0))
     return out
 
 
@@ -109,7 +112,7 @@ def block(s):
     if s["dir"] == "pre":
         return f"WATCH | {s['base']}/USDT\nLevel: {fmt(s['level'])} | Price: {fmt(s['entry'])}"
     side = "LONG" if s["dir"] == "long" else "BEARISH"
-    return f"{s['base']}/USDT | {side}\nEntry: {fmt(s['entry'])}\nStop: {fmt(s['stop'])} | Target: {fmt(s['target'])}"
+    return f"{s['base']}/USDT | {side}\nEntry: {fmt(s['entry'])}\nStop: {fmt(s['stop'])} | TP1: {fmt(s['tp1'])} | TP2: {fmt(s['tp2'])}"
 
 
 def foot(s):
@@ -121,9 +124,12 @@ def messages(sigs):
     return [(s, block(s)) for s in longs + shorts + pres]
 
 
-def send(text):
+def send(text, reply_to=None):
     tok, chat = os.environ["BOT_TOKEN"], os.environ["CHAT_ID"]
-    data = urllib.parse.urlencode({"chat_id": chat, "text": text, "disable_web_page_preview": "true"}).encode()
+    q = {"chat_id": chat, "text": text, "disable_web_page_preview": "true"}
+    if reply_to:
+        q["reply_to_message_id"] = reply_to; q["allow_sending_without_reply"] = "true"
+    data = urllib.parse.urlencode(q).encode()
     try:
         with urllib.request.urlopen(urllib.request.Request(f"https://api.telegram.org/bot{tok}/sendMessage", data=data), timeout=25) as r:
             return json.load(r)
@@ -146,8 +152,71 @@ def send_photo(path, caption):
         return None
 
 
+
+def hhmm(ms):
+    return time.strftime("%d %b %H:00-%H:59 UTC", time.gmtime(ms / 1000))
+
+
+def hit(sg, c, level, kind):
+    """kind: 'stop' or 'tp'. Direction aware."""
+    long_ = sg["dir"] == "long"
+    if kind == "stop":
+        return c["l"] <= level if long_ else c["h"] >= level
+    return c["h"] >= level if long_ else c["l"] <= level
+
+
+def track_events(o, hours):
+    """Walk closed 1h candles after the last processed one. Returns (events, still_open). Stop is checked first in each candle; the breakeven stop applies from the candle after TP1."""
+    ev = []
+    for c in hours:
+        if c["t"] <= o["last_t"]:
+            continue
+        o["last_t"] = c["t"]
+        if hit(o, c, o["stop"], "stop"):
+            if o["status"] == "tp1":
+                ev.append(("be", f"{o['base']}/USDT | Stopped at entry\nTime: {hhmm(c['t'])}\nEntry: {fmt(o['entry'])}"))
+            else:
+                ev.append(("stop", f"{o['base']}/USDT | Stopped\nTime: {hhmm(c['t'])}\nStop: {fmt(o['stop'])}"))
+            return ev, False
+        if o["status"] == "open" and hit(o, c, o["tp1"], "tp"):
+            o["status"] = "tp1"; o["stop"] = o["entry"]
+            ev.append(("tp1", f"{o['base']}/USDT | TP1 hit\nTime: {hhmm(c['t'])}\nStop moved to entry: {fmt(o['entry'])}"))
+        if o["status"] == "tp1" and hit(o, c, o["tp2"], "tp"):
+            ev.append(("tp2", f"{o['base']}/USDT | TP2 hit\nTime: {hhmm(c['t'])}"))
+            return ev, False
+    if hours and hours[-1]["ct"] >= o["ct"] + HOLD_H * 3600 * 1000:
+        ev.append(("exit", f"{o['base']}/USDT | Closed\nTime limit reached ({HOLD_H // 24} days)\nPrice: {fmt(hours[-1]['c'])}"))
+        return ev, False
+    return ev, True
+
+
+def track(dry):
+    if not os.path.exists(OPEN):
+        return
+    opens = json.load(open(OPEN))
+    for o in list(opens):
+        try:
+            hours = candles(o["base"] + "USDT", "1h", 500)
+        except Exception as e:
+            print("track skip", o["base"], e, file=sys.stderr); continue
+        ev, alive = track_events(o, hours)
+        for kind, text in ev:
+            print(f"[{o['base']}] {kind}: {text!r}")
+            if dry:
+                continue
+            send(text, o.get("msg_id"))
+            time.sleep(2)
+        if not alive:
+            opens.remove(o)
+        if not dry:
+            json.dump(opens, open(OPEN, "w"))
+
+
 def main():
     dry = os.environ.get("DRY_RUN") == "1"
+    track(dry)
+    if os.environ.get("TRACK_ONLY") == "1":
+        return
     sent = json.load(open(STATE)) if os.path.exists(STATE) else []
     sigs = scan()
     print(f"signals found: {len(sigs)}; already sent: {len(sent)}")
@@ -163,18 +232,25 @@ def main():
                 except Exception as ex:
                     print("chart failed:", repr(ex)[:200])
             continue
-        ok = False
+        ok = False; res = None
         if os.environ.get("CHARTS") == "1" and sg["dir"] != "pre":
             try:
                 import chart
                 p = "/tmp/sig.png"
                 chart.make_chart(sg, candles(sg["base"] + "USDT", "4h", 150), p)
-                ok = bool(send_photo(p, m))
+                res = send_photo(p, m); ok = bool(res)
             except Exception as ex:
                 print("chart failed:", repr(ex)[:200])
         if not ok:
-            send(m)
+            res = send(m)
         sent.append(sg["key"])
+        if sg["dir"] != "pre":
+            try:
+                op = json.load(open(OPEN)) if os.path.exists(OPEN) else []
+                op.append(dict(key=sg["key"], base=sg["base"], dir=sg["dir"], entry=sg["entry"], stop=sg["stop"], tp1=sg["tp1"], tp2=sg["tp2"], ct=sg["ct"], last_t=sg["ct"], status="open", msg_id=res["result"]["message_id"]))
+                json.dump(op, open(OPEN, "w"))
+            except Exception as ex:
+                print("open.json failed:", repr(ex)[:100])
         json.dump(sent[-500:], open(STATE, "w"))
         try:
             lt = json.load(open("latest.json")) if os.path.exists("latest.json") else []
