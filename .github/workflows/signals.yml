@@ -28,6 +28,7 @@ jobs:
           DRY_RUN: ${{ github.event.inputs.dry_run }}
         run: python signals.py
       - name: Save sent state
+        if: always()
         run: |
           if [ -f sent.json ]; then
             git config user.name "signals-bot"
