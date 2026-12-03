@@ -106,28 +106,21 @@ def scan():
 def block(s):
     side = "شراء" if s["dir"] == "long" else "إعداد هابط (للمعرفة)"
     name = "اختراق 40" if s["strat"] == "break40" else "اختراق القمة + الفوليوم (تجريبي)"
-    t = f"{s['base']}/USDT | {side} | {name}\nالسعر: {fmt(s['entry'])} | الوقف: {fmt(s['stop'])} | الهدف ({s['tgt']}R): {fmt(s['target'])}"
+    t = f"{s['base']}/USDT | {side} | {name}\nسعر الدخول: {fmt(s['entry'])}\nاختياري: وقف {fmt(s['stop'])} | هدف ({s['tgt']}R) {fmt(s['target'])}"
     if s["strat"] == "bv":
-        t += f" | فوليوم {s['volx']:.1f}x"
+        t += f"\nفوليوم {s['volx']:.1f}x"
     return t
 
 
-HEAD = "إشارات ForAllTraders (شمعة 4 ساعات مغلقة)"
-FOOT = ("اختراق 40: اختبار تاريخي حوالي +0.20R لكل صفقة بعد الرسوم، حافة صغيرة موش مضمونة. "
-        "التجريبي (اختراق القمة + الفوليوم) ما ثبتش في الاختبار، موش وعد بالربح. "
-        "الوقف = 2 × ATR، السعر = إغلاق الشمعة، إذا تحرك السعر برشا الفرصة ممكن فاتت. تعليمي فقط، موش نصيحة مالية، والتداول فيه مخاطرة.")
+def foot(s):
+    if s["strat"] == "bv":
+        return "تجريبي: ما ثبتش في الاختبار، موش وعد بالربح. الوقف والهدف اختياريين. تعليمي فقط، موش نصيحة مالية، والتداول فيه مخاطرة."
+    return "اختراق 40: اختبار تاريخي حوالي +0.20R لكل صفقة، حافة صغيرة موش مضمونة. الوقف والهدف اختياريين. تعليمي فقط، موش نصيحة مالية، والتداول فيه مخاطرة."
 
 
 def messages(sigs):
     longs = [s for s in sigs if s["dir"] == "long"]; shorts = [s for s in sigs if s["dir"] != "long"]
-    parts, cur = [], HEAD
-    for s in longs + shorts:
-        b = block(s)
-        if len(cur) + len(b) + len(FOOT) + 4 > 3800:
-            parts.append(cur + "\n\n" + FOOT); cur = HEAD
-        cur += "\n\n" + b
-    parts.append(cur + "\n\n" + FOOT)
-    return parts
+    return [(s, block(s) + "\n\n" + foot(s)) for s in longs + shorts]
 
 
 def send(text):
@@ -147,15 +140,14 @@ def main():
     sigs = scan()
     print(f"signals found: {len(sigs)}; already sent: {len(sent)}")
     new = [s for s in sigs if s["key"] not in sent]
-    if new:
-        for m in messages(new):
-            if dry:
-                print("--- DRY RUN ---\n" + m)
-            else:
-                send(m)
-        sent += [s["key"] for s in new] if not dry else []
-    if not dry:
+    for sg, m in messages(new):
+        if dry:
+            print("--- DRY RUN ---\n" + m)
+            continue
+        send(m)
+        sent.append(sg["key"])
         json.dump(sent[-500:], open(STATE, "w"))
+        time.sleep(4)
 
 
 if __name__ == "__main__":
