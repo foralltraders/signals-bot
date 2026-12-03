@@ -1,0 +1,22 @@
+name: cleanup
+on:
+  workflow_dispatch:
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Description and old posts
+        env:
+          BOT_TOKEN: ${{ secrets.BOT_TOKEN }}
+          CHAT_ID: ${{ secrets.CHAT_ID }}
+        run: |
+          API="https://api.telegram.org/bot$BOT_TOKEN"
+          CUR=$(curl -s "$API/getChat" --data-urlencode "chat_id=$CHAT_ID" | jq -r '.result.description // ""')
+          echo "current description length: ${#CUR}"
+          if [ -z "$CUR" ]; then
+            DESC="Crypto signals from Binance (4h). Educational only, not financial advice. Trading is risky: only use money you can afford to lose. Test results do not guarantee profit."
+            curl -s "$API/setChatDescription" --data-urlencode "chat_id=$CHAT_ID" --data-urlencode "description=$DESC"; echo
+          fi
+          for i in 3 4 5 6 7 8 9 10 11 12; do
+            echo -n "delete $i: "; curl -s "$API/deleteMessage" --data-urlencode "chat_id=$CHAT_ID" --data-urlencode "message_id=$i"; echo
+          done
