@@ -107,26 +107,18 @@ def scan():
 
 def block(s):
     if s["dir"] == "pre":
-        return f"👀 EARLY ALERT (not an entry) | {s['base']}/USDT\nPrice is near the 40-candle high (4h), daily trend is up, volume {s['volx']:.1f}x\nLevel to watch: {fmt(s['level'])} | Current price: {fmt(s['entry'])}"
-    side = "LONG" if s["dir"] == "long" else "BEARISH SETUP (info only)"
-    name = "Breakout 40" if s["strat"] == "break40" else "Breakout + Volume (experimental)"
-    t = f"{s['base']}/USDT | {side} | {name}\nEntry: {fmt(s['entry'])}\nOptional: Stop {fmt(s['stop'])} | Target ({s['tgt']}R) {fmt(s['target'])}"
-    if s["strat"] == "bv":
-        t += f"\nVolume {s['volx']:.1f}x"
-    return t
+        return f"WATCH | {s['base']}/USDT\nLevel: {fmt(s['level'])} | Price: {fmt(s['entry'])}"
+    side = "LONG" if s["dir"] == "long" else "BEARISH"
+    return f"{s['base']}/USDT | {side}\nEntry: {fmt(s['entry'])}\nStop: {fmt(s['stop'])} | Target: {fmt(s['target'])}"
 
 
 def foot(s):
-    if s["dir"] == "pre":
-        return "Watch only, not an entry signal. Wait for a 4h candle to close above the level. About half of these break out within two candles, the rest do not. Educational only, not financial advice. Trading is risky."
-    if s["strat"] == "bv":
-        return "Experimental: did not hold up in testing, no promise of profit. Stop and target are optional. Educational only, not financial advice. Trading is risky."
-    return "Breakout 40: historical test about +0.20R per trade, a small edge and not guaranteed. Stop and target are optional. Educational only, not financial advice. Trading is risky."
+    return ""
 
 
 def messages(sigs):
     longs = [s for s in sigs if s["dir"] == "long"]; shorts = [s for s in sigs if s["dir"] == "short"]; pres = [s for s in sigs if s["dir"] == "pre"]
-    return [(s, block(s) + "\n\n" + foot(s)) for s in longs + shorts + pres]
+    return [(s, block(s)) for s in longs + shorts + pres]
 
 
 def send(text):
