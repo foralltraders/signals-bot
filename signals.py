@@ -107,21 +107,21 @@ def scan():
 
 def block(s):
     if s["dir"] == "pre":
-        return f"👀 تنبيه مبكر (موش دخول) | {s['base']}/USDT\nالسعر قريب من قمة 40 شمعة (4 ساعات)، الاتجاه اليومي صاعد، والفوليوم {s['volx']:.1f}x\nالقمة اللي نراقبوها: {fmt(s['level'])} | السعر الحالي: {fmt(s['entry'])}"
-    side = "شراء" if s["dir"] == "long" else "إعداد هابط (للمعرفة)"
-    name = "اختراق 40" if s["strat"] == "break40" else "اختراق القمة + الفوليوم (تجريبي)"
-    t = f"{s['base']}/USDT | {side} | {name}\nسعر الدخول: {fmt(s['entry'])}\nاختياري: وقف {fmt(s['stop'])} | هدف ({s['tgt']}R) {fmt(s['target'])}"
+        return f"👀 EARLY ALERT (not an entry) | {s['base']}/USDT\nPrice is near the 40-candle high (4h), daily trend is up, volume {s['volx']:.1f}x\nLevel to watch: {fmt(s['level'])} | Current price: {fmt(s['entry'])}"
+    side = "LONG" if s["dir"] == "long" else "BEARISH SETUP (info only)"
+    name = "Breakout 40" if s["strat"] == "break40" else "Breakout + Volume (experimental)"
+    t = f"{s['base']}/USDT | {side} | {name}\nEntry: {fmt(s['entry'])}\nOptional: Stop {fmt(s['stop'])} | Target ({s['tgt']}R) {fmt(s['target'])}"
     if s["strat"] == "bv":
-        t += f"\nفوليوم {s['volx']:.1f}x"
+        t += f"\nVolume {s['volx']:.1f}x"
     return t
 
 
 def foot(s):
     if s["dir"] == "pre":
-        return "تنبيه للمتابعة برك، موش إشارة دخول. نستنو غلق شمعة 4 ساعات فوق القمة. حوالي نصفها تخترق في شمعتين والباقي لا. تعليمي فقط، موش نصيحة مالية."
+        return "Watch only, not an entry signal. Wait for a 4h candle to close above the level. About half of these break out within two candles, the rest do not. Educational only, not financial advice. Trading is risky."
     if s["strat"] == "bv":
-        return "تجريبي: ما ثبتش في الاختبار، موش وعد بالربح. الوقف والهدف اختياريين. تعليمي فقط، موش نصيحة مالية، والتداول فيه مخاطرة."
-    return "اختراق 40: اختبار تاريخي حوالي +0.20R لكل صفقة، حافة صغيرة موش مضمونة. الوقف والهدف اختياريين. تعليمي فقط، موش نصيحة مالية، والتداول فيه مخاطرة."
+        return "Experimental: did not hold up in testing, no promise of profit. Stop and target are optional. Educational only, not financial advice. Trading is risky."
+    return "Breakout 40: historical test about +0.20R per trade, a small edge and not guaranteed. Stop and target are optional. Educational only, not financial advice. Trading is risky."
 
 
 def messages(sigs):
