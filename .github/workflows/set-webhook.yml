@@ -1,0 +1,23 @@
+name: set-webhook
+on:
+  workflow_dispatch:
+    inputs:
+      url:
+        description: "Worker URL (empty = remove webhook)"
+        default: "https://fat-signals-bot.bechircotusel.workers.dev"
+jobs:
+  hook:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Set Telegram webhook
+        env:
+          BOT_TOKEN: ${{ secrets.BOT_TOKEN }}
+          URL: ${{ github.event.inputs.url }}
+        run: |
+          if [ -z "$URL" ]; then
+            curl -s "https://api.telegram.org/bot$BOT_TOKEN/deleteWebhook" | sed 's/[0-9]\{6,\}:[A-Za-z0-9_-]*/***/g'
+          else
+            curl -s "https://api.telegram.org/bot$BOT_TOKEN/setWebhook" --data-urlencode "url=$URL" --data-urlencode 'allowed_updates=["message"]' | sed 's/[0-9]\{6,\}:[A-Za-z0-9_-]*/***/g'
+          fi
+          curl -s "https://api.telegram.org/bot$BOT_TOKEN/getWebhookInfo" | sed 's/[0-9]\{6,\}:[A-Za-z0-9_-]*/***/g'
+          curl -s "https://api.telegram.org/bot$BOT_TOKEN/setMyCommands" --data-urlencode 'commands=[{"command":"start","description":"عن القناة"},{"command":"signals","description":"آخر الإشارات"},{"command":"help","description":"مساعدة"}]' | sed 's/[0-9]\{6,\}:[A-Za-z0-9_-]*/***/g'
