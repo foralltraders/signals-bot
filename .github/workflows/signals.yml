@@ -25,7 +25,7 @@ jobs:
         run: pip install matplotlib
       - name: Scan and send
         env:
-          CHARTS: "0"
+          CHARTS: "1"
           BOT_TOKEN: ${{ secrets.BOT_TOKEN }}
           CHAT_ID: ${{ secrets.CHAT_ID }}
           DRY_RUN: ${{ github.event.inputs.dry_run }}
