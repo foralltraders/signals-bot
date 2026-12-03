@@ -134,6 +134,20 @@ def send(text):
         raise SystemExit(1)
 
 
+def send_photo(path, caption):
+    tok, chat = os.environ["BOT_TOKEN"], os.environ["CHAT_ID"]
+    b = "----fat" + str(int(time.time() * 1000))
+    def part(n, v): return (f"--{b}\r\nContent-Disposition: form-data; name=\"{n}\"\r\n\r\n{v}\r\n").encode()
+    body = part("chat_id", chat) + part("caption", caption) + f"--{b}\r\nContent-Disposition: form-data; name=\"photo\"; filename=\"signal.png\"\r\nContent-Type: image/png\r\n\r\n".encode() + open(path, "rb").read() + f"\r\n--{b}--\r\n".encode()
+    req = urllib.request.Request(f"https://api.telegram.org/bot{tok}/sendPhoto", data=body, headers={"Content-Type": f"multipart/form-data; boundary={b}"})
+    try:
+        with urllib.request.urlopen(req, timeout=40) as r:
+            return json.load(r)
+    except urllib.error.HTTPError as e:
+        print("Telegram photo error:", e.code, e.read().decode()[:300])
+        return None
+
+
 def main():
     dry = os.environ.get("DRY_RUN") == "1"
     sent = json.load(open(STATE)) if os.path.exists(STATE) else []
@@ -143,8 +157,25 @@ def main():
     for sg, m in messages(new):
         if dry:
             print("--- DRY RUN ---\n" + m)
+            if os.environ.get("CHARTS") == "1":
+                try:
+                    import chart
+                    chart.make_chart(sg, candles(sg["base"] + "USDT", "4h", 150), "/tmp/sig.png")
+                    print("chart ok", os.path.getsize("/tmp/sig.png"), "bytes")
+                except Exception as ex:
+                    print("chart failed:", repr(ex)[:200])
             continue
-        send(m)
+        ok = False
+        if os.environ.get("CHARTS") == "1":
+            try:
+                import chart
+                p = "/tmp/sig.png"
+                chart.make_chart(sg, candles(sg["base"] + "USDT", "4h", 150), p)
+                ok = bool(send_photo(p, m))
+            except Exception as ex:
+                print("chart failed:", repr(ex)[:200])
+        if not ok:
+            send(m)
         sent.append(sg["key"])
         json.dump(sent[-500:], open(STATE, "w"))
         time.sleep(4)
