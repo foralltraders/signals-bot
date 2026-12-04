@@ -32,6 +32,13 @@ def _logo(fig, cx, cy, r, alpha):
     ax.text(0, -0.68, "FAT", color=GOLD, fontsize=7, fontweight="bold", ha="center", va="center", alpha=alpha)
 
 
+def _f(p, ref):
+    if ref >= 100: return f"{p:,.2f}"
+    if ref >= 1: return f"{p:.4f}"
+    if ref >= 0.01: return f"{p:.5f}"
+    return f"{p:.8f}"
+
+
 def make_chart(s, cs, path, bars=70):
     """s: signal dict (base, dir, entry, stop, target, tgt, exp). cs: closed candles (dicts t,o,h,l,c,v), last = signal candle."""
     closes = [c["c"] for c in cs]
@@ -59,22 +66,30 @@ def make_chart(s, cs, path, bars=70):
     av.plot(range(n), vma, color="#f8fafc", lw=1.3, label="Volume avg 20")
     long_ = s["dir"] == "long"; ecol = UP if long_ else DN
     ent = s["entry"]; x0 = n - 1
-    ax.axhline(ent, color=ecol, lw=1.6, path_effects=_glow(1.6, ecol))
     ax.scatter([x0], [cs[-1]["l"] if long_ else cs[-1]["h"]], marker="^" if long_ else "v", s=260, color=ecol, edgecolor="white", zorder=6, linewidths=1.2)
     ax.set_xlim(-1, n + 17)
-    ax.text(n + 0.3, ent, f" ENTRY {ent:g}", color=ecol, fontsize=11, fontweight="bold", va="bottom", path_effects=[pe.withStroke(linewidth=3, foreground="#060b16")])
-    ax.text(n + 0.3, s["stop"], f" STOP {s['stop']:g}", color="#ff8a95", fontsize=8, va="center")
-    ax.text(n + 0.3, s["tp1"], f" TP1 {s['tp1']:g}", color="#6ee7a0", fontsize=8, va="center")
-    ax.text(n + 0.3, s["tp2"], f" TP2 {s['tp2']:g}", color="#6ee7a0", fontsize=8, va="center")
-    ax.axhline(s["stop"], color=DN, lw=0.9, ls="--", alpha=0.6)
-    for k in ("tp1", "tp2"): ax.axhline(s[k], color=UP, lw=0.9, ls="--", alpha=0.6)
-    ext = [s["stop"], s["tp1"], s["tp2"]]
-    lo = min(min(c["l"] for c in cs), *ext); hi = max(max(c["h"] for c in cs), *ext); pad = (hi - lo) * 0.05
-    ax.set_ylim(lo - pad, hi + pad)
+    if s.get("info"):
+        ax.axhline(s["level"], color=DN, lw=1.2, ls="--", alpha=0.8, path_effects=_glow(1.2, DN))
+        ax.text(n + 0.3, s["level"], f" 40-BAR LOW {_f(s['level'], ent)}", color="#ff8a95", fontsize=9, fontweight="bold", va="bottom", path_effects=[pe.withStroke(linewidth=3, foreground="#060b16")])
+        ax.text(n + 0.3, ent, f" CLOSE {_f(ent, ent)}", color=ecol, fontsize=9, fontweight="bold", va="top", path_effects=[pe.withStroke(linewidth=3, foreground="#060b16")])
+        lo = min(c["l"] for c in cs); hi = max(c["h"] for c in cs); pad = (hi - lo) * 0.05
+        ax.set_ylim(lo - pad, hi + pad)
+    else:
+        ax.axhline(ent, color=ecol, lw=1.6, path_effects=_glow(1.6, ecol))
+        ax.axhspan(s["zlo"], s["zhi"], color=ecol, alpha=0.18, zorder=1)
+        ax.text(n + 0.3, s["zhi"] if long_ else s["zlo"], f" ENTRY ZONE\n {_f(s['zlo'], ent)} - {_f(s['zhi'], ent)}", color=ecol, fontsize=9, fontweight="bold", va="bottom" if long_ else "top", path_effects=[pe.withStroke(linewidth=3, foreground="#060b16")])
+        ax.text(n + 0.3, s["stop"], f" STOP {_f(s['stop'], ent)}", color="#ff8a95", fontsize=8, va="center")
+        ax.text(n + 0.3, s["tp1"], f" TP1 {_f(s['tp1'], ent)}", color="#6ee7a0", fontsize=8, va="center")
+        ax.text(n + 0.3, s["tp2"], f" TP2 {_f(s['tp2'], ent)}", color="#6ee7a0", fontsize=8, va="center")
+        ax.axhline(s["stop"], color=DN, lw=0.9, ls="--", alpha=0.6)
+        for k in ("tp1", "tp2"): ax.axhline(s[k], color=UP, lw=0.9, ls="--", alpha=0.6)
+        ext = [s["stop"], s["tp1"], s["tp2"]]
+        lo = min(min(c["l"] for c in cs), *ext); hi = max(max(c["h"] for c in cs), *ext); pad = (hi - lo) * 0.05
+        ax.set_ylim(lo - pad, hi + pad)
     ax.tick_params(labelbottom=False); av.set_xticks([])
     ax.legend(loc="upper left", facecolor="#0a1424", edgecolor=GRID, labelcolor=FG, fontsize=8)
     av.legend(loc="upper left", facecolor="#0a1424", edgecolor=GRID, labelcolor=FG, fontsize=8)
-    tag = "INFO ONLY  (bearish setup)" if not long_ else "LONG"
+    tag = "BEARISH  |  INFO ONLY, NOT A TRADE" if not long_ else "LONG"
     fig.text(0.05, 0.935, f"{s['base']}/USDT  ·  4H", color="#f8fafc", fontsize=19, fontweight="bold", path_effects=_glow(2, "#60a5fa"))
     fig.text(0.05, 0.905, tag, color=ecol, fontsize=11, fontweight="bold")
     fig.text(0.95, 0.935, BRAND, color=GOLD, fontsize=13, fontweight="bold", ha="right")
