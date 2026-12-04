@@ -110,7 +110,7 @@ def scan():
             out.append(dict(key=f"{s}|pre|{hh}", base=base, strat="pre", dir="pre", exp=False, entry=c["c"], level=hh, volx=c["v"] / vm))
         for strat, dr, tgt, exp in sigs:
             sg = 1 if dr == "long" else -1; risk = 2 * a[n]
-            out.append(dict(key=f"{s}|{strat}|{c['t']}", base=base, strat=strat, dir=dr, exp=exp, entry=c["c"], stop=c["c"] - sg * risk, tp1=c["c"] + sg * risk, tp2=c["c"] + sg * 2 * risk, ct=c["ct"], info=(dr == "short"), level=(ll if dr == "short" else hh), zlo=(c["c"] if sg == 1 else c["c"] - ZONE_R * risk), zhi=(c["c"] + ZONE_R * risk if sg == 1 else c["c"]), volx=c["v"] / vm if vm else 0))
+            out.append(dict(key=f"{s}|{strat}|{c['t']}", base=base, strat=strat, dir=dr, exp=exp, entry=c["c"], stop=c["c"] - sg * risk, tp1=c["c"] + sg * risk, tp2=c["c"] + sg * 2 * risk, ct=c["ct"], info=False, level=(ll if dr == "short" else hh), zlo=(c["c"] if sg == 1 else c["c"] - ZONE_R * risk), zhi=(c["c"] + ZONE_R * risk if sg == 1 else c["c"]), volx=c["v"] / vm if vm else 0))
     return out
 
 
@@ -134,7 +134,7 @@ def block(s):
         return f"WATCH | {s['base']}/USDT\nLevel: {fmt(s['level'])} | Price: {fmt(s['entry'])}"
     if s.get("info"):
         return f"{s['base']}/USDT | BEARISH (info only)\nClose: {fmt(s['entry'], s['entry'])}\n40-bar low: {fmt(s['level'], s['entry'])}\nSignal time: {sigtime(s['ct'])}"
-    side = "LONG"
+    side = "LONG" if s["dir"] == "long" else "SHORT"
     return f"{s['base']}/USDT | {side}\nEntry zone: {fmt(s['zlo'], s['entry'])} - {fmt(s['zhi'], s['entry'])}\nStop: {fmt(s['stop'], s['entry'])} | TP1: {fmt(s['tp1'], s['entry'])} | TP2: {fmt(s['tp2'], s['entry'])}\nSignal time: {sigtime(s['ct'])}"
 
 
