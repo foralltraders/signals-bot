@@ -13,6 +13,8 @@ TOKENIZED = re.compile(r"^(WBTC|WBETH|BFUSD|SUSDE|GRAM|SOXLB|SOXSB|SNXXB|SNDKB|I
 STATE = "sent.json"
 OPEN = "open.json"
 HOLD_H = 96
+ZONE_R = 0.25   # entry zone depth in R (R = 2 ATR); signal is skipped if price is beyond the zone or more than 0.5R the other way
+BACK_R = 0.5
 
 
 def get(path):
@@ -105,15 +107,32 @@ def scan():
             out.append(dict(key=f"{s}|pre|{hh}", base=base, strat="pre", dir="pre", exp=False, entry=c["c"], level=hh, volx=c["v"] / vm))
         for strat, dr, tgt, exp in sigs:
             sg = 1 if dr == "long" else -1; risk = 2 * a[n]
-            out.append(dict(key=f"{s}|{strat}|{c['t']}", base=base, strat=strat, dir=dr, exp=exp, entry=c["c"], stop=c["c"] - sg * risk, tp1=c["c"] + sg * risk, tp2=c["c"] + sg * 2 * risk, ct=c["ct"], volx=c["v"] / vm if vm else 0))
+            out.append(dict(key=f"{s}|{strat}|{c['t']}", base=base, strat=strat, dir=dr, exp=exp, entry=c["c"], stop=c["c"] - sg * risk, tp1=c["c"] + sg * risk, tp2=c["c"] + sg * 2 * risk, ct=c["ct"], info=(dr == "short"), level=(ll if dr == "short" else hh), zlo=(c["c"] if sg == 1 else c["c"] - ZONE_R * risk), zhi=(c["c"] + ZONE_R * risk if sg == 1 else c["c"]), volx=c["v"] / vm if vm else 0))
     return out
+
+
+def sigtime(ct):
+    return time.strftime("%d %b %H:%M UTC", time.gmtime((ct + 1) / 1000))
+
+
+def still_valid(s):
+    """True if the live price is still inside the entry zone (or up to BACK_R of risk on the better side). Fails closed on a price error."""
+    try:
+        p = float(get(f"/ticker/price?symbol={s['base']}USDT")["price"])
+    except Exception as e:
+        print("price check failed", s["base"], repr(e)[:80]); return False, None
+    risk = abs(s["entry"] - s["stop"])
+    ok = (s["entry"] - BACK_R * risk < p <= s["zhi"]) if s["dir"] == "long" else (s["zlo"] <= p < s["entry"] + BACK_R * risk)
+    return ok, p
 
 
 def block(s):
     if s["dir"] == "pre":
         return f"WATCH | {s['base']}/USDT\nLevel: {fmt(s['level'])} | Price: {fmt(s['entry'])}"
-    side = "LONG" if s["dir"] == "long" else "BEARISH"
-    return f"{s['base']}/USDT | {side}\nEntry: {fmt(s['entry'], s['entry'])}\nStop: {fmt(s['stop'], s['entry'])} | TP1: {fmt(s['tp1'], s['entry'])} | TP2: {fmt(s['tp2'], s['entry'])}"
+    if s.get("info"):
+        return f"{s['base']}/USDT | BEARISH (info only)\nClose: {fmt(s['entry'], s['entry'])}\n40-bar low: {fmt(s['level'], s['entry'])}\nSignal time: {sigtime(s['ct'])}"
+    side = "LONG"
+    return f"{s['base']}/USDT | {side}\nEntry zone: {fmt(s['zlo'], s['entry'])} - {fmt(s['zhi'], s['entry'])}\nStop: {fmt(s['stop'], s['entry'])} | TP1: {fmt(s['tp1'], s['entry'])} | TP2: {fmt(s['tp2'], s['entry'])}\nSignal time: {sigtime(s['ct'])}"
 
 
 def foot(s):
@@ -223,6 +242,11 @@ def main():
     print(f"signals found: {len(sigs)}; already sent: {len(sent)}")
     new = [s for s in sigs if s["key"] not in sent]
     for sg, m in messages(new):
+        if sg["dir"] != "pre":
+            ok, p = still_valid(sg)
+            if not ok:
+                print(f"SKIP stale {sg['base']} {sg['dir']}: price {p}, zone {sg['zlo']:.8g}-{sg['zhi']:.8g}, entry {sg['entry']:.8g}")
+                continue
         if dry:
             print("--- DRY RUN ---\n" + m)
             if os.environ.get("CHARTS") == "1" and sg["dir"] != "pre":
@@ -245,7 +269,7 @@ def main():
         if not ok:
             res = send(m)
         sent.append(sg["key"])
-        if sg["dir"] != "pre":
+        if sg["dir"] != "pre" and not sg.get("info"):
             try:
                 op = json.load(open(OPEN)) if os.path.exists(OPEN) else []
                 op.append(dict(key=sg["key"], base=sg["base"], dir=sg["dir"], entry=sg["entry"], stop=sg["stop"], tp1=sg["tp1"], tp2=sg["tp2"], ct=sg["ct"], last_t=sg["ct"], status="open", msg_id=res["result"]["message_id"]))
