@@ -65,11 +65,12 @@ def trend_at(daily, time_ms):
     return 0
 
 
-def fmt(p):
-    if p >= 100: return f"{p:,.2f}"
-    if p >= 1: return f"{p:.4f}"
-    if p >= 0.01: return f"{p:.5f}"
-    return f"{p:.8f}".rstrip("0")
+def fmt(p, ref=None):
+    r = p if ref is None else ref
+    if r >= 100: return f"{p:,.2f}"
+    if r >= 1: return f"{p:.4f}"
+    if r >= 0.01: return f"{p:.5f}"
+    return f"{p:.8f}" if ref is not None else f"{p:.8f}".rstrip("0")
 
 
 def scan():
@@ -112,7 +113,7 @@ def block(s):
     if s["dir"] == "pre":
         return f"WATCH | {s['base']}/USDT\nLevel: {fmt(s['level'])} | Price: {fmt(s['entry'])}"
     side = "LONG" if s["dir"] == "long" else "BEARISH"
-    return f"{s['base']}/USDT | {side}\nEntry: {fmt(s['entry'])}\nStop: {fmt(s['stop'])} | TP1: {fmt(s['tp1'])} | TP2: {fmt(s['tp2'])}"
+    return f"{s['base']}/USDT | {side}\nEntry: {fmt(s['entry'], s['entry'])}\nStop: {fmt(s['stop'], s['entry'])} | TP1: {fmt(s['tp1'], s['entry'])} | TP2: {fmt(s['tp2'], s['entry'])}"
 
 
 def foot(s):
@@ -174,13 +175,13 @@ def track_events(o, hours):
         o["last_t"] = c["t"]
         if hit(o, c, o["stop"], "stop"):
             if o["status"] == "tp1":
-                ev.append(("be", f"{o['base']}/USDT | Stopped at entry\nTime: {hhmm(c['t'])}\nEntry: {fmt(o['entry'])}"))
+                ev.append(("be", f"{o['base']}/USDT | Stopped at entry\nTime: {hhmm(c['t'])}\nEntry: {fmt(o['entry'], o['entry'])}"))
             else:
-                ev.append(("stop", f"{o['base']}/USDT | Stopped\nTime: {hhmm(c['t'])}\nStop: {fmt(o['stop'])}"))
+                ev.append(("stop", f"{o['base']}/USDT | Stopped\nTime: {hhmm(c['t'])}\nStop: {fmt(o['stop'], o['entry'])}"))
             return ev, False
         if o["status"] == "open" and hit(o, c, o["tp1"], "tp"):
             o["status"] = "tp1"; o["stop"] = o["entry"]
-            ev.append(("tp1", f"{o['base']}/USDT | TP1 hit\nTime: {hhmm(c['t'])}\nStop moved to entry: {fmt(o['entry'])}"))
+            ev.append(("tp1", f"{o['base']}/USDT | TP1 hit\nTime: {hhmm(c['t'])}\nStop moved to entry: {fmt(o['entry'], o['entry'])}"))
         if o["status"] == "tp1" and hit(o, c, o["tp2"], "tp"):
             ev.append(("tp2", f"{o['base']}/USDT | TP2 hit\nTime: {hhmm(c['t'])}"))
             return ev, False
