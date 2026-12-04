@@ -1,5 +1,5 @@
 """ForAllTraders signal bot. Educational only, not financial advice.
-Rules (4h candles, top 30 USDT pairs by 24h volume, Binance public data):
+Rules (4h candles, top 100 USDT pairs by 24h volume, Binance public data):
  1) break40: close breaks the 40-bar high (or low) in the direction of the daily trend (EMA20/EMA50). Stop 2 ATR, target 2R.
  2) bv (experimental): close above the 40-bar high, volume >= 3x the 20-bar average, green candle. Stop 2 ATR, target 3R. Long only.
 Management (all signals): TP1 = 1R (half off, stop moves to entry), TP2 = 2R. Follow-ups are threaded replies (TP1 hit / TP2 hit / Stopped), tracked in open.json.
@@ -10,6 +10,9 @@ API = os.environ.get("BINANCE_API", "https://data-api.binance.vision/api/v3")
 BAD = re.compile(r"(UP|DOWN|BULL|BEAR)USDT$")
 STABLE = re.compile(r"^(USDC|FDUSD|TUSD|USDP|DAI|EUR|EURI|AEUR|USD1|BUSD|UST|USDE|XUSD|PAXG|U|RLUSD|USDT)USDT$")
 TOKENIZED = re.compile(r"^(WBTC|WBETH|BFUSD|SUSDE|GRAM|SOXLB|SOXSB|SNXXB|SNDKB|INTCB|ANTB|XAUT|NVDAB|TSLAB|AAPLB|MSTRB|COINB|CRCLB|HOODB|AMZNB|GOOGLB|METAB|MSFTB|MUB|MARSCOIN|SPCXB|RWUSD)USDT$")
+STOCKB = re.compile(r"^[A-Z0-9]{3,}BUSDT$")   # tokenized stocks/ETFs on Binance end in B (QQQB, TQQQB, NBISB...)
+ASCII_ONLY = re.compile(r"^[A-Z0-9]+USDT$")
+N_COINS = 100
 STATE = "sent.json"
 OPEN = "open.json"
 HOLD_H = 96
@@ -77,10 +80,10 @@ def fmt(p, ref=None):
 
 def scan():
     tick = get("/ticker/24hr")
-    syms = [t for t in tick if t["symbol"].endswith("USDT") and not BAD.search(t["symbol"]) and not STABLE.search(t["symbol"]) and not TOKENIZED.search(t["symbol"])]
+    syms = [t for t in tick if t["symbol"].endswith("USDT") and not BAD.search(t["symbol"]) and not STABLE.search(t["symbol"]) and not TOKENIZED.search(t["symbol"]) and not STOCKB.search(t["symbol"]) and ASCII_ONLY.search(t["symbol"])]
     syms.sort(key=lambda t: -float(t["quoteVolume"]))
     out = []
-    for t in syms[:30]:
+    for t in syms[:N_COINS]:
         s = t["symbol"]
         try:
             c4 = candles(s, "4h", 200); d = candles(s, "1d", 200)
