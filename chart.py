@@ -89,7 +89,7 @@ def make_chart(s, cs, path, bars=70):
     ax.tick_params(labelbottom=False); av.set_xticks([])
     ax.legend(loc="upper left", facecolor="#0a1424", edgecolor=GRID, labelcolor=FG, fontsize=8)
     av.legend(loc="upper left", facecolor="#0a1424", edgecolor=GRID, labelcolor=FG, fontsize=8)
-    tag = "BEARISH  |  INFO ONLY, NOT A TRADE" if not long_ else "LONG"
+    tag = "LONG" if long_ else "SHORT"
     fig.text(0.05, 0.935, f"{s['base']}/USDT  ·  4H", color="#f8fafc", fontsize=19, fontweight="bold", path_effects=_glow(2, "#60a5fa"))
     fig.text(0.05, 0.905, tag, color=ecol, fontsize=11, fontweight="bold")
     fig.text(0.95, 0.935, BRAND, color=GOLD, fontsize=13, fontweight="bold", ha="right")
