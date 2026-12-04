@@ -5,11 +5,12 @@ jobs:
   run:
     runs-on: ubuntu-latest
     steps:
-      - name: Rename channel
+      - name: Delete old bearish posts
         env:
           BOT_TOKEN: ${{ secrets.BOT_TOKEN }}
           CHAT_ID: ${{ secrets.CHAT_ID }}
         run: |
           API="https://api.telegram.org/bot$BOT_TOKEN"
-          curl -s "$API/setChatTitle" --data-urlencode "chat_id=$CHAT_ID" --data-urlencode "title=For All Traders Academy Signals"; echo
-          curl -s "$API/getChat" --data-urlencode "chat_id=$CHAT_ID" | jq -c '{ok, title: .result.title, desc: (.result.description // "" | length)}'
+          for i in 23 24 25 26 27 28; do
+            curl -s "$API/deleteMessage" --data-urlencode "chat_id=$CHAT_ID" --data-urlencode "message_id=$i" | jq -c "{id: $i, ok}"
+          done
