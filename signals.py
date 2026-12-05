@@ -153,12 +153,17 @@ def send(text, reply_to=None):
     if reply_to:
         q["reply_to_message_id"] = reply_to; q["allow_sending_without_reply"] = "true"
     data = urllib.parse.urlencode(q).encode()
-    try:
-        with urllib.request.urlopen(urllib.request.Request(f"https://api.telegram.org/bot{tok}/sendMessage", data=data), timeout=25) as r:
-            return json.load(r)
-    except urllib.error.HTTPError as e:
-        print("Telegram error:", e.code, e.read().decode()[:300])
-        raise SystemExit(1)
+    for attempt in range(3):
+        try:
+            with urllib.request.urlopen(urllib.request.Request(f"https://api.telegram.org/bot{tok}/sendMessage", data=data), timeout=25) as r:
+                return json.load(r)
+        except urllib.error.HTTPError as e:
+            print("Telegram error:", e.code, e.read().decode()[:300])
+            raise SystemExit(1)
+        except (urllib.error.URLError, OSError) as e:
+            print("Telegram network error, retry", attempt + 1, repr(e)[:80])
+            time.sleep(3 * (attempt + 1))
+    raise SystemExit(1)
 
 
 def send_photo(path, caption):
@@ -172,6 +177,9 @@ def send_photo(path, caption):
             return json.load(r)
     except urllib.error.HTTPError as e:
         print("Telegram photo error:", e.code, e.read().decode()[:300])
+        return None
+    except (urllib.error.URLError, OSError) as e:
+        print("Telegram photo network error:", repr(e)[:80])
         return None
 
 
