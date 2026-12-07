@@ -16,6 +16,8 @@ N_COINS = 100
 STATE = "sent.json"
 OPEN = "open.json"
 HOLD_H = 96
+MAX_SHORTS = 5
+MAX_OPEN_SHORTS = 10
 ZONE_R = 0.25   # entry zone depth in R (R = 2 ATR); signal is skipped if price is beyond the zone or more than 0.5R the other way
 BACK_R = 0.5
 
@@ -110,7 +112,7 @@ def scan():
             out.append(dict(key=f"{s}|pre|{hh}", base=base, strat="pre", dir="pre", exp=False, entry=c["c"], level=hh, volx=c["v"] / vm))
         for strat, dr, tgt, exp in sigs:
             sg = 1 if dr == "long" else -1; risk = 2 * a[n]
-            out.append(dict(key=f"{s}|{strat}|{c['t']}", base=base, strat=strat, dir=dr, exp=exp, entry=c["c"], stop=c["c"] - sg * risk, tp1=c["c"] + sg * risk, tp2=c["c"] + sg * 2 * risk, ct=c["ct"], info=False, level=(ll if dr == "short" else hh), zlo=(c["c"] if sg == 1 else c["c"] - ZONE_R * risk), zhi=(c["c"] + ZONE_R * risk if sg == 1 else c["c"]), volx=c["v"] / vm if vm else 0))
+            out.append(dict(key=f"{s}|{strat}|{c['t']}", base=base, strat=strat, dir=dr, exp=exp, entry=c["c"], stop=c["c"] - sg * risk, tp1=c["c"] + sg * risk, tp2=c["c"] + sg * 2 * risk, ct=c["ct"], info=False, level=(ll if dr == "short" else hh), zlo=(c["c"] if sg == 1 else c["c"] - ZONE_R * risk), zhi=(c["c"] + ZONE_R * risk if sg == 1 else c["c"]), volx=c["v"] / vm if vm else 0, qv=float(t["quoteVolume"])))
     return out
 
 
@@ -252,6 +254,21 @@ def main():
     sigs = scan()
     print(f"signals found: {len(sigs)}; already sent: {len(sent)}")
     new = [s for s in sigs if s["key"] not in sent]
+    # Short risk control (Joseph, Dec 7): max MAX_SHORTS new shorts per scan batch (top by 24h volume),
+    # and no new shorts while MAX_OPEN_SHORTS or more shorts are open that have not reached TP1.
+    shorts = sorted([s for s in new if s["dir"] == "short"], key=lambda s: -s.get("qv", 0))
+    if shorts:
+        opn = json.load(open(OPEN)) if os.path.exists(OPEN) else []
+        waiting = sum(1 for o in opn if o["dir"] == "short" and o["status"] == "open")
+        room = 0 if waiting >= MAX_OPEN_SHORTS else MAX_SHORTS
+        dropped = shorts[room:]
+        for s in dropped:
+            print(f"SKIP short cap {s['base']} (waiting shorts {waiting}, room {room})")
+            sent.append(s["key"])
+        if dropped and os.environ.get("DRY_RUN") != "1":
+            json.dump(sent[-500:], open(STATE, "w"))
+        gone = {s["key"] for s in dropped}
+        new = [s for s in new if s["key"] not in gone]
     for sg, m in messages(new):
         if sg["dir"] != "pre":
             ok, p = still_valid(sg)
