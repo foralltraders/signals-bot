@@ -16,7 +16,7 @@ N_COINS = 100
 STATE = "sent.json"
 OPEN = "open.json"
 HOLD_H = 96
-MAX_SHORTS = 5
+MAX_SHORTS = 3
 ZONE_R = 0.25   # entry zone depth in R (R = 2 ATR); signal is skipped if price is beyond the zone or more than 0.5R the other way
 BACK_R = 0.5
 
