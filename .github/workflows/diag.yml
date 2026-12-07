@@ -1,0 +1,17 @@
+name: diag
+on:
+  workflow_dispatch:
+jobs:
+  info:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Read-only Telegram check
+        env:
+          BOT_TOKEN: ${{ secrets.BOT_TOKEN }}
+          CHAT_ID: ${{ secrets.CHAT_ID }}
+        run: |
+          API="https://api.telegram.org/bot$BOT_TOKEN"
+          echo "getMe:"; curl -s "$API/getMe" | jq -c '{ok, username: .result.username, error_code, description}'
+          echo "getChat:"; curl -s "$API/getChat" --data-urlencode "chat_id=$CHAT_ID" | jq -c '{ok, type: .result.type, title: .result.title, username: .result.username, error_code, description, migrate_to: .parameters.migrate_to_chat_id}'
+          echo "chat id shape: ${#CHAT_ID} chars, prefix $(echo "$CHAT_ID" | cut -c1-4)"
+          echo "getChatMember:"; curl -s "$API/getChatMember" --data-urlencode "chat_id=$CHAT_ID" --data-urlencode "user_id=$(curl -s "$API/getMe" | jq -r .result.id)" | jq -c '{ok, status: .result.status, error_code, description}'
