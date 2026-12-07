@@ -17,7 +17,6 @@ STATE = "sent.json"
 OPEN = "open.json"
 HOLD_H = 96
 MAX_SHORTS = 5
-MAX_OPEN_SHORTS = 10
 ZONE_R = 0.25   # entry zone depth in R (R = 2 ATR); signal is skipped if price is beyond the zone or more than 0.5R the other way
 BACK_R = 0.5
 
@@ -254,16 +253,12 @@ def main():
     sigs = scan()
     print(f"signals found: {len(sigs)}; already sent: {len(sent)}")
     new = [s for s in sigs if s["key"] not in sent]
-    # Short risk control (Joseph, Dec 7): max MAX_SHORTS new shorts per scan batch (top by 24h volume),
-    # and no new shorts while MAX_OPEN_SHORTS or more shorts are open that have not reached TP1.
+    # Short risk control (Joseph, Dec 7): max MAX_SHORTS new shorts per scan batch (top by 24h volume).
     shorts = sorted([s for s in new if s["dir"] == "short"], key=lambda s: -s.get("qv", 0))
     if shorts:
-        opn = json.load(open(OPEN)) if os.path.exists(OPEN) else []
-        waiting = sum(1 for o in opn if o["dir"] == "short" and o["status"] == "open")
-        room = 0 if waiting >= MAX_OPEN_SHORTS else MAX_SHORTS
-        dropped = shorts[room:]
+        dropped = shorts[MAX_SHORTS:]
         for s in dropped:
-            print(f"SKIP short cap {s['base']} (waiting shorts {waiting}, room {room})")
+            print(f"SKIP short cap {s['base']} (max {MAX_SHORTS} per batch)")
             sent.append(s["key"])
         if dropped and os.environ.get("DRY_RUN") != "1":
             json.dump(sent[-500:], open(STATE, "w"))
