@@ -1,6 +1,10 @@
 name: diag
 on:
   workflow_dispatch:
+    inputs:
+      chat:
+        description: "Chat id or @name to check (read-only)"
+        default: ""
 jobs:
   info:
     runs-on: ubuntu-latest
@@ -9,9 +13,9 @@ jobs:
         env:
           BOT_TOKEN: ${{ secrets.BOT_TOKEN }}
           CHAT_ID: ${{ secrets.CHAT_ID }}
+          CHAT_IN: ${{ github.event.inputs.chat }}
         run: |
           API="https://api.telegram.org/bot$BOT_TOKEN"
-          echo "getMe:"; curl -s "$API/getMe" | jq -c '{ok, username: .result.username, error_code, description}'
-          echo "getChat:"; curl -s "$API/getChat" --data-urlencode "chat_id=$CHAT_ID" | jq -c '{ok, type: .result.type, title: .result.title, username: .result.username, error_code, description, migrate_to: .parameters.migrate_to_chat_id}'
-          echo "chat id shape: ${#CHAT_ID} chars, prefix $(echo "$CHAT_ID" | cut -c1-4)"
-          echo "getChatMember:"; curl -s "$API/getChatMember" --data-urlencode "chat_id=$CHAT_ID" --data-urlencode "user_id=$(curl -s "$API/getMe" | jq -r .result.id)" | jq -c '{ok, status: .result.status, error_code, description}'
+          C="${CHAT_IN:-$CHAT_ID}"
+          echo "getChat:"; curl -s "$API/getChat" --data-urlencode "chat_id=$C" | jq -c '{ok, type: .result.type, title: .result.title, username: .result.username, error_code, description}'
+          echo "getChatMember:"; curl -s "$API/getChatMember" --data-urlencode "chat_id=$C" --data-urlencode "user_id=$(curl -s "$API/getMe" | jq -r .result.id)" | jq -c '{ok, status: .result.status, can_post: .result.can_post_messages, error_code, description}'
