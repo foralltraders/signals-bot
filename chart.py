@@ -81,9 +81,11 @@ def make_chart(s, cs, path, bars=70):
         ax.text(n + 0.3, s["stop"], f" STOP {_f(s['stop'], ent)}", color="#ff8a95", fontsize=8, va="center")
         ax.text(n + 0.3, s["tp1"], f" TP1 {_f(s['tp1'], ent)}", color="#6ee7a0", fontsize=8, va="center")
         ax.text(n + 0.3, s["tp2"], f" TP2 {_f(s['tp2'], ent)}", color="#6ee7a0", fontsize=8, va="center")
+        if s.get("tp3"): ax.text(n + 0.3, s["tp3"], f" TP3 {_f(s['tp3'], ent)}", color="#6ee7a0", fontsize=8, va="center")
         ax.axhline(s["stop"], color=DN, lw=0.9, ls="--", alpha=0.6)
-        for k in ("tp1", "tp2"): ax.axhline(s[k], color=UP, lw=0.9, ls="--", alpha=0.6)
-        ext = [s["stop"], s["tp1"], s["tp2"]]
+        for k in ("tp1", "tp2", "tp3"):
+            if s.get(k): ax.axhline(s[k], color=UP, lw=0.9, ls="--", alpha=0.6)
+        ext = [s["stop"], s["tp1"], s["tp2"]] + ([s["tp3"]] if s.get("tp3") else [])
         lo = min(min(c["l"] for c in cs), *ext); hi = max(max(c["h"] for c in cs), *ext); pad = (hi - lo) * 0.05
         ax.set_ylim(lo - pad, hi + pad)
     ax.tick_params(labelbottom=False); av.set_xticks([])
