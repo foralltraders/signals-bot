@@ -181,7 +181,7 @@ STOCKB = re.compile(r"^[A-Z0-9]{3,}BUSDT$")
 ASCII_ONLY = re.compile(r"^[A-Z0-9]+USDT$")
 STATE = "sent_extra.json"; OPEN = "open_extra.json"
 MAX_BYRSA = int(os.environ.get("MAX_BYRSA", "3")); MAX_CARTHAGE = int(os.environ.get("MAX_CARTHAGE", "2"))
-ZONE_R = 0.5; BACK_R = 0.5
+ZONE_R = 0.25; BACK_R = 0.5
 PER = {"15m": 900000, "1h": 3600000}
 LATE_MS = {"15m": 45 * 60000, "1h": 75 * 60000}   # newest closed bar must have closed this recently
 HOLD_H = {"BYRSA": 96, "CARTHAGE15": 48, "CARTHAGE1": 96}
