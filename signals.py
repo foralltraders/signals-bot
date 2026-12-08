@@ -18,6 +18,9 @@ OPEN = "open.json"
 HOLD_H = 96
 MAX_SHORTS = 3
 ZONE_R = 0.25   # entry zone depth in R (R = 1.5 ATR; top of the zone is half way to TP1); signal is skipped if price is beyond the zone or more than 0.5R the other way
+LIMIT_MODE = False   # True = break40 signals are limit orders at the broken level (set live only on Joseph's OK)
+ENTRY_LIM_H = 24   # limit orders (break40): hours the limit stays open before it is cancelled
+TEST_CHAT = os.environ.get("TEST_CHAT")   # set = sample mode: one newest historical signal sent there only (marked TEST), no push, no state
 ENTRY_H = 4     # hours after the signal candle closes until the entry window is closed (Expired follow-up)
 BACK_R = 0.5
 
@@ -80,7 +83,7 @@ def fmt(p, ref=None):
     return f"{p:.8f}" if ref is not None else f"{p:.8f}".rstrip("0")
 
 
-def scan():
+def scan(backs=(0,)):
     tick = get("/ticker/24hr")
     syms = [t for t in tick if t["symbol"].endswith("USDT") and not BAD.search(t["symbol"]) and not STABLE.search(t["symbol"]) and not TOKENIZED.search(t["symbol"]) and not STOCKB.search(t["symbol"]) and ASCII_ONLY.search(t["symbol"])]
     syms.sort(key=lambda t: -float(t["quoteVolume"]))
@@ -88,31 +91,36 @@ def scan():
     for t in syms[:N_COINS]:
         s = t["symbol"]
         try:
-            c4 = candles(s, "4h", 200); d = candles(s, "1d", 200)
+            c4f = candles(s, "4h", 200); d = candles(s, "1d", 200)
         except Exception as e:
             print("skip", s, e, file=sys.stderr); continue
-        if len(c4) < 120 or len(d) < 60:
+        if len(c4f) < 120 or len(d) < 60:
             continue
-        a = atr(c4); n = len(c4) - 1; c = c4[n]
-        if not a[n] == a[n]:
-            continue
-        hh = max(x["h"] for x in c4[n - 40:n]); ll = min(x["l"] for x in c4[n - 40:n])
-        hhp = max(x["h"] for x in c4[n - 41:n - 1]); llp = min(x["l"] for x in c4[n - 41:n - 1])
-        tr = trend_at(d, c["ct"])
-        vm = sum(x["v"] for x in c4[n - 20:n]) / 20
-        base = s[:-4]
-        sigs = []
-        if c["c"] > hh and c4[n - 1]["c"] <= hhp and tr == 1:
-            sigs.append(("break40", "long", 2, False))
-        elif c["c"] < ll and c4[n - 1]["c"] >= llp and tr == -1:
-            sigs.append(("break40", "short", 2, False))
-        if vm > 0 and c["c"] > hh and c["v"] >= 3 * vm and c["c"] > c["o"]:
-            sigs.append(("bv", "long", 3, True))
-        if tr == 1 and c["c"] <= hh and hh - c["c"] <= 0.5 * a[n] and vm > 0 and c["v"] > 1.2 * vm:
-            out.append(dict(key=f"{s}|pre|{hh}", base=base, strat="pre", dir="pre", exp=False, entry=c["c"], level=hh, volx=c["v"] / vm))
-        for strat, dr, tgt, exp in sigs:
-            sg = 1 if dr == "long" else -1; risk = 1.5 * a[n]
-            out.append(dict(key=f"{s}|{strat}|{c['t']}", base=base, strat=strat, dir=dr, exp=exp, entry=c["c"], stop=c["c"] - sg * risk, tp1=c["c"] + sg * 0.5 * risk, tp2=c["c"] + sg * risk, tp3=c["c"] + sg * 2 * risk, ct=c["ct"], info=False, level=(ll if dr == "short" else hh), zlo=(c["c"] if sg == 1 else c["c"] - ZONE_R * risk), zhi=(c["c"] + ZONE_R * risk if sg == 1 else c["c"]), volx=c["v"] / vm if vm else 0, qv=float(t["quoteVolume"])))
+        for b in backs:
+            c4 = c4f[:len(c4f) - b]
+            if len(c4) < 120:
+                continue
+            a = atr(c4); n = len(c4) - 1; c = c4[n]
+            if not a[n] == a[n]:
+                continue
+            hh = max(x["h"] for x in c4[n - 40:n]); ll = min(x["l"] for x in c4[n - 40:n])
+            hhp = max(x["h"] for x in c4[n - 41:n - 1]); llp = min(x["l"] for x in c4[n - 41:n - 1])
+            tr = trend_at(d, c["ct"])
+            vm = sum(x["v"] for x in c4[n - 20:n]) / 20
+            base = s[:-4]
+            sigs = []
+            if c["c"] > hh and c4[n - 1]["c"] <= hhp and tr == 1:
+                sigs.append(("break40", "long", 2, False))
+            elif c["c"] < ll and c4[n - 1]["c"] >= llp and tr == -1:
+                sigs.append(("break40", "short", 2, False))
+            if vm > 0 and c["c"] > hh and c["v"] >= 3 * vm and c["c"] > c["o"]:
+                sigs.append(("bv", "long", 3, True))
+            if tr == 1 and c["c"] <= hh and hh - c["c"] <= 0.5 * a[n] and vm > 0 and c["v"] > 1.2 * vm:
+                out.append(dict(key=f"{s}|pre|{hh}", base=base, strat="pre", dir="pre", exp=False, entry=c["c"], level=hh, volx=c["v"] / vm))
+            for strat, dr, tgt, exp in sigs:
+                sg = 1 if dr == "long" else -1; risk = 1.5 * a[n]
+                lim = strat == "break40" and (LIMIT_MODE or bool(TEST_CHAT)); E = (hh if sg == 1 else ll) if lim else c["c"]; ZR = 0 if lim else ZONE_R
+                out.append(dict(key=f"{s}|{strat}|{c['t']}", base=base, strat=strat, dir=dr, exp=exp, entry=E, stop=E - sg * risk, tp1=E + sg * 0.5 * risk, tp2=E + sg * risk, tp3=E + sg * 2 * risk, lim=lim, ct=c["ct"], info=False, level=(ll if dr == "short" else hh), zlo=(E if sg == 1 else E - ZR * risk), zhi=(E + ZR * risk if sg == 1 else E), volx=c["v"] / vm if vm else 0, qv=float(t["quoteVolume"])))
     return out
 
 
@@ -126,6 +134,8 @@ def still_valid(s):
         p = float(get(f"/ticker/price?symbol={s['base']}USDT")["price"])
     except Exception as e:
         print("price check failed", s["base"], repr(e)[:80]); return False, None
+    if s.get("lim"):
+        return ((p > s["stop"]) if s["dir"] == "long" else (p < s["stop"])), p
     risk = abs(s["entry"] - s["stop"])
     ok = (s["entry"] - BACK_R * risk < p <= s["zhi"]) if s["dir"] == "long" else (s["zlo"] <= p < s["entry"] + BACK_R * risk)
     return ok, p
@@ -137,6 +147,8 @@ def block(s):
     if s.get("info"):
         return f"{s['base']}/USDT | BEARISH (info only)\nClose: {fmt(s['entry'], s['entry'])}\n40-bar low: {fmt(s['level'], s['entry'])}\nSignal time: {sigtime(s['ct'])}"
     side = "LONG" if s["dir"] == "long" else "SHORT"
+    if s.get("lim"):
+        return f"{s['base']}/USDT | {side}\nLimit order at {fmt(s['entry'], s['entry'])}. Cancel if not filled within {ENTRY_LIM_H}h.\nStop: {fmt(s['stop'], s['entry'])} | TP1: {fmt(s['tp1'], s['entry'])} | TP2: {fmt(s['tp2'], s['entry'])} | TP3: {fmt(s['tp3'], s['entry'])}\nClose 40% at TP1, 30% at TP2, 30% at TP3. After TP1, stop moves to entry.\nSignal time: {sigtime(s['ct'])}"
     return f"{s['base']}/USDT | {side}\nEntry zone: {fmt(s['zlo'], s['entry'])} - {fmt(s['zhi'], s['entry'])}\nDo not enter beyond {fmt(s['zhi'] if s['dir'] == 'long' else s['zlo'], s['entry'])}.\nStop: {fmt(s['stop'], s['entry'])} | TP1: {fmt(s['tp1'], s['entry'])} | TP2: {fmt(s['tp2'], s['entry'])} | TP3: {fmt(s['tp3'], s['entry'])}\nClose 40% at TP1, 30% at TP2, 30% at TP3. After TP1, stop moves to entry.\nSignal time: {sigtime(s['ct'])}"
 
 
@@ -152,7 +164,7 @@ def messages(sigs):
 def push(text, photo_path=None):
     """Also DM the text (and the chart image, if any) to bot subscribers via the assistant worker. Never raises, never blocks the channel post."""
     url, sec = os.environ.get("PUSH_URL"), os.environ.get("PUSH_SECRET")
-    if not url or not sec or os.environ.get("DRY_RUN") == "1":
+    if not url or not sec or os.environ.get("DRY_RUN") == "1" or TEST_CHAT:
         return
     try:
         body = {"text": text}
@@ -171,7 +183,7 @@ def push(text, photo_path=None):
 
 
 def send(text, reply_to=None):
-    tok, chat = os.environ["BOT_TOKEN"], os.environ["CHAT_ID"]
+    tok, chat = os.environ["BOT_TOKEN"], (TEST_CHAT or os.environ["CHAT_ID"])
     q = {"chat_id": chat, "text": text, "disable_web_page_preview": "true"}
     if reply_to:
         q["reply_to_message_id"] = reply_to; q["allow_sending_without_reply"] = "true"
@@ -192,7 +204,7 @@ def send(text, reply_to=None):
 
 
 def send_photo(path, caption):
-    tok, chat = os.environ["BOT_TOKEN"], os.environ["CHAT_ID"]
+    tok, chat = os.environ["BOT_TOKEN"], (TEST_CHAT or os.environ["CHAT_ID"])
     b = "----fat" + str(int(time.time() * 1000))
     def part(n, v): return (f"--{b}\r\nContent-Disposition: form-data; name=\"{n}\"\r\n\r\n{v}\r\n").encode()
     body = part("chat_id", chat) + part("caption", caption) + f"--{b}\r\nContent-Disposition: form-data; name=\"photo\"; filename=\"signal.png\"\r\nContent-Type: image/png\r\n\r\n".encode() + open(path, "rb").read() + f"\r\n--{b}--\r\n".encode()
@@ -230,6 +242,18 @@ def track_events(o, hours):
         if c["t"] <= o["last_t"]:
             continue
         o["last_t"] = c["t"]
+        if o["status"] == "pending":
+            if hit(o, c, o["entry"], "stop"):   # the limit is touched (long: low <= entry, short: high >= entry)
+                o["ft"] = c["t"]
+                ev.append(("fill", f"{o['base']}/USDT | Limit order filled\nTime: {hhmm(c['t'])}\nEntry: {fmt(o['entry'], o['entry'])}"))
+                if hit(o, c, o["stop"], "stop"):   # stop touched in the same candle: counted as stopped
+                    ev.append(("stop", f"{o['base']}/USDT | Stopped\nTime: {hhmm(c['t'])}\nStop: {fmt(o['stop'], o['entry'])}"))
+                    return ev, False
+                o["status"] = "open"
+            elif c["ct"] >= o["ct"] + ENTRY_LIM_H * 3600 * 1000:
+                ev.append(("cancel", f"{o['base']}/USDT | Limit order cancelled\nNot filled within {ENTRY_LIM_H}h. Do not enter this signal."))
+                return ev, False
+            continue
         if hit(o, c, o["stop"], "stop"):
             if o["status"] in ("tp1", "tp2"):
                 ev.append(("be", f"{o['base']}/USDT | Stopped at entry\nTime: {hhmm(c['t'])}\nEntry: {fmt(o['entry'], o['entry'])}"))
@@ -250,7 +274,7 @@ def track_events(o, hours):
     if o.get("xw") and o["status"] == "open" and not o.get("expired") and hours and hours[-1]["ct"] >= o["ct"] + ENTRY_H * 3600 * 1000:
         o["expired"] = True
         ev.append(("expired", f"{o['base']}/USDT | Expired\nEntry window closed. Do not enter this signal now.\nStill tracked for stop and targets."))
-    if hours and hours[-1]["ct"] >= o["ct"] + HOLD_H * 3600 * 1000:
+    if hours and hours[-1]["ct"] >= o.get("ft", o["ct"]) + HOLD_H * 3600 * 1000 and o["status"] != "pending":
         ev.append(("exit", f"{o['base']}/USDT | Closed\nTime limit reached ({HOLD_H // 24} days)\nPrice: {fmt(hours[-1]['c'])}"))
         return ev, False
     return ev, True
@@ -278,8 +302,32 @@ def track(dry):
             json.dump(opens, open(OPEN, "w"))
 
 
+def sample():
+    """TEST_CHAT mode: newest historical break40 limit signal, sent only to TEST_CHAT with its chart and the fill / cancel follow-ups, all marked TEST."""
+    sigs = [x for x in scan(backs=range(0, 60)) if x.get("lim")]
+    if not sigs:
+        print("no sample signal found"); return
+    sg = max(sigs, key=lambda x: x["ct"])
+    m = "TEST SAMPLE (historical signal, not live)\n" + block(sg)
+    ok = False; res = None
+    try:
+        import chart
+        cs = [x for x in candles(sg["base"] + "USDT", "4h", 200) if x["ct"] <= sg["ct"]]
+        chart.make_chart(sg, cs[-150:], "/tmp/sig.png"); res = send_photo("/tmp/sig.png", m); ok = bool(res)
+    except Exception as ex:
+        print("chart failed:", repr(ex)[:200])
+    if not ok:
+        res = send(m)
+    mid = res["result"]["message_id"]
+    o = dict(base=sg["base"], dir=sg["dir"], entry=sg["entry"])
+    send("TEST SAMPLE (follow-up 1 of 2)\n" + f"{o['base']}/USDT | Limit order filled\nTime: {hhmm(sg['ct'] + 1)}\nEntry: {fmt(o['entry'], o['entry'])}", mid)
+    send("TEST SAMPLE (follow-up 2 of 2, only if never filled)\n" + f"{o['base']}/USDT | Limit order cancelled\nNot filled within {ENTRY_LIM_H}h. Do not enter this signal.", mid)
+
+
 def main():
     dry = os.environ.get("DRY_RUN") == "1"
+    if TEST_CHAT:
+        sample(); return
     track(dry)
     if os.environ.get("TRACK_ONLY") == "1":
         return
@@ -329,7 +377,7 @@ def main():
         if sg["dir"] != "pre" and not sg.get("info"):
             try:
                 op = json.load(open(OPEN)) if os.path.exists(OPEN) else []
-                op.append(dict(key=sg["key"], base=sg["base"], dir=sg["dir"], entry=sg["entry"], stop=sg["stop"], tp1=sg["tp1"], tp2=sg["tp2"], tp3=sg.get("tp3"), xw=True, ct=sg["ct"], last_t=sg["ct"], status="open", msg_id=res["result"]["message_id"]))
+                op.append(dict(key=sg["key"], base=sg["base"], dir=sg["dir"], entry=sg["entry"], stop=sg["stop"], tp1=sg["tp1"], tp2=sg["tp2"], tp3=sg.get("tp3"), xw=not sg.get("lim"), lim=bool(sg.get("lim")), ct=sg["ct"], last_t=sg["ct"], status="pending" if sg.get("lim") else "open", msg_id=res["result"]["message_id"]))
                 json.dump(op, open(OPEN, "w"))
             except Exception as ex:
                 print("open.json failed:", repr(ex)[:100])
