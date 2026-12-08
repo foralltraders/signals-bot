@@ -1,0 +1,19 @@
+name: probe
+on:
+  workflow_dispatch:
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Reachability of futures data endpoints
+        run: |
+          for u in \
+            "https://fapi.binance.com/fapi/v1/klines?symbol=BTCUSDT&interval=4h&limit=2" \
+            "https://fapi.binance.com/fapi/v1/ticker/24hr" \
+            "https://www.okx.com/api/v5/market/candles?instId=BTC-USDT-SWAP&bar=4H&limit=2" \
+            "https://api.gateio.ws/api/v4/futures/usdt/candlesticks?contract=BTC_USDT&interval=4h&limit=2" \
+            "https://data-api.binance.vision/api/v3/ping"; do
+            code=$(curl -s -m 15 -o /dev/null -w "%{http_code}" "$u")
+            echo "PROBE $code $u"
+          done
