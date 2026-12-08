@@ -1,0 +1,51 @@
+name: extra
+on:
+  schedule:
+    - cron: "5,20,35,50 * * * *"
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: "1 = print only, do not send"
+        default: "0"
+      test_chat:
+        description: "chat id: send one newest historical sample per section there only (no channel, no push, no state)"
+        default: ""
+permissions:
+  contents: write
+concurrency:
+  group: extra
+  cancel-in-progress: false
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install chart library
+        run: pip install matplotlib
+      - name: Scan and send
+        env:
+          BOT_TOKEN: ${{ secrets.BOT_TOKEN }}
+          CHAT_ID: ${{ secrets.CHAT_ID }}
+          PUSH_URL: ${{ secrets.PUSH_URL }}
+          PUSH_SECRET: ${{ secrets.PUSH_SECRET }}
+          DRY_RUN: ${{ github.event.inputs.dry_run }}
+          TEST_CHAT: ${{ github.event.inputs.test_chat }}
+        run: python extra.py
+      - name: Save sent state
+        if: always()
+        run: |
+          git config user.name "signals-bot"
+          git config user.email "signals-bot@users.noreply.github.com"
+          for f in sent_extra.json open_extra.json; do [ -f "$f" ] && git add "$f"; done
+          git diff --cached --quiet && exit 0
+          git commit -m "update extra state"
+          for i in 1 2 3 4 5; do
+            git pull --rebase -X theirs -q && git push && exit 0
+            git rebase --abort 2>/dev/null || true
+            sleep $((i*5))
+          done
+          exit 1
