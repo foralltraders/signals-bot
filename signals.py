@@ -1,7 +1,7 @@
 """ForAllTraders signal bot. Educational only, not financial advice.
 Rules (4h candles, top 100 USDT pairs by 24h volume, Binance public data):
- 1) break40: close breaks the 40-bar high (or low) in the direction of the daily trend (EMA20/EMA50). Stop 2 ATR, target 2R.
- 2) bv (experimental): close above the 40-bar high, volume >= 3x the 20-bar average, green candle. Stop 2 ATR, target 3R. Long only.
+ 1) break40: close breaks the 40-bar high (or low) in the direction of the daily trend (EMA20/EMA50). Stop 1.5 ATR, TP3 = 2R.
+ 2) bv (experimental): close above the 40-bar high, volume >= 3x the 20-bar average, green candle. Stop 1.5 ATR. Long only.
 Management (all signals): TP1 = 0.5R (40% off, stop moves to entry), TP2 = 1R (30% off), TP3 = 2R (last 30%). Follow-ups are threaded replies (TP1 hit / TP2 hit / TP3 hit / Stopped), tracked in open.json.
 Env: TRACK_ONLY=1 to skip the scan and only check open signals. BOT_TOKEN, CHAT_ID (needed to send), DRY_RUN=1 to print only."""
 import json, os, re, sys, time, urllib.request, urllib.parse
@@ -17,7 +17,7 @@ STATE = "sent.json"
 OPEN = "open.json"
 HOLD_H = 96
 MAX_SHORTS = 3
-ZONE_R = 0.25   # entry zone depth in R (R = 2 ATR); signal is skipped if price is beyond the zone or more than 0.5R the other way
+ZONE_R = 0.25   # entry zone depth in R (R = 1.5 ATR); signal is skipped if price is beyond the zone or more than 0.5R the other way
 BACK_R = 0.5
 
 
@@ -110,7 +110,7 @@ def scan():
         if tr == 1 and c["c"] <= hh and hh - c["c"] <= 0.5 * a[n] and vm > 0 and c["v"] > 1.2 * vm:
             out.append(dict(key=f"{s}|pre|{hh}", base=base, strat="pre", dir="pre", exp=False, entry=c["c"], level=hh, volx=c["v"] / vm))
         for strat, dr, tgt, exp in sigs:
-            sg = 1 if dr == "long" else -1; risk = 2 * a[n]
+            sg = 1 if dr == "long" else -1; risk = 1.5 * a[n]
             out.append(dict(key=f"{s}|{strat}|{c['t']}", base=base, strat=strat, dir=dr, exp=exp, entry=c["c"], stop=c["c"] - sg * risk, tp1=c["c"] + sg * 0.5 * risk, tp2=c["c"] + sg * risk, tp3=c["c"] + sg * 2 * risk, ct=c["ct"], info=False, level=(ll if dr == "short" else hh), zlo=(c["c"] if sg == 1 else c["c"] - ZONE_R * risk), zhi=(c["c"] + ZONE_R * risk if sg == 1 else c["c"]), volx=c["v"] / vm if vm else 0, qv=float(t["quoteVolume"])))
     return out
 
