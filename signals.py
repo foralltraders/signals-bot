@@ -148,14 +148,22 @@ def messages(sigs):
     return [(s, block(s)) for s in longs + shorts + pres]
 
 
-def push(text):
-    """Also DM the text to bot subscribers via the assistant worker. Never raises, never blocks the channel post."""
+def push(text, photo_path=None):
+    """Also DM the text (and the chart image, if any) to bot subscribers via the assistant worker. Never raises, never blocks the channel post."""
     url, sec = os.environ.get("PUSH_URL"), os.environ.get("PUSH_SECRET")
     if not url or not sec or os.environ.get("DRY_RUN") == "1":
         return
     try:
-        req = urllib.request.Request(url, data=json.dumps({"text": text}).encode(), headers={"Content-Type": "application/json", "x-push-secret": sec, "User-Agent": "fat-signals"})
-        with urllib.request.urlopen(req, timeout=25) as r:
+        body = {"text": text}
+        if photo_path:
+            try:
+                import base64
+                with open(photo_path, "rb") as f:
+                    body["photo_b64"] = base64.b64encode(f.read()).decode()
+            except Exception as e:
+                print("push photo read failed:", repr(e)[:80])
+        req = urllib.request.Request(url, data=json.dumps(body).encode(), headers={"Content-Type": "application/json", "x-push-secret": sec, "User-Agent": "fat-signals"})
+        with urllib.request.urlopen(req, timeout=40) as r:
             print("push:", r.read().decode()[:120])
     except Exception as e:
         print("push failed:", repr(e)[:120])
@@ -191,7 +199,7 @@ def send_photo(path, caption):
     try:
         with urllib.request.urlopen(req, timeout=40) as r:
             res = json.load(r)
-        push(caption)
+        push(caption, path)
         return res
     except urllib.error.HTTPError as e:
         print("Telegram photo error:", e.code, e.read().decode()[:300])
