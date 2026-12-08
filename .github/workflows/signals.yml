@@ -8,6 +8,9 @@ on:
       dry_run:
         description: "1 = print only, do not send"
         default: "1"
+      test_chat:
+        description: "chat id: send one TEST sample of the limit-order format there only (no channel, no push, no state)"
+        default: ""
 permissions:
   contents: write
 concurrency:
@@ -33,6 +36,7 @@ jobs:
           PUSH_URL: ${{ secrets.PUSH_URL }}
           PUSH_SECRET: ${{ secrets.PUSH_SECRET }}
           DRY_RUN: ${{ github.event.inputs.dry_run }}
+          TEST_CHAT: ${{ github.event.inputs.test_chat }}
         run: python signals.py
       - name: Save sent state
         if: always()
