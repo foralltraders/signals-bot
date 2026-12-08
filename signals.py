@@ -18,7 +18,7 @@ OPEN = "open.json"
 HOLD_H = 96
 MAX_SHORTS = 3
 ZONE_R = 0.25   # entry zone depth in R (R = 1.5 ATR; top of the zone is half way to TP1); signal is skipped if price is beyond the zone or more than 0.5R the other way
-LIMIT_MODE = False   # True = break40 signals are limit orders at the broken level (set live only on Joseph's OK)
+LIMIT_MODE = True   # True = break40 signals are limit orders at the broken level (set live only on Joseph's OK)
 ENTRY_LIM_H = 24   # limit orders (break40): hours the limit stays open before it is cancelled
 TEST_CHAT = os.environ.get("TEST_CHAT")   # set = sample mode: one newest historical signal sent there only (marked TEST), no push, no state
 ENTRY_H = 4     # hours after the signal candle closes until the entry window is closed (Expired follow-up)
