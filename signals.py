@@ -2,7 +2,7 @@
 Rules (4h candles, top 100 USDT pairs by 24h volume, Binance public data):
  1) break40: close breaks the 40-bar high (or low) in the direction of the daily trend (EMA20/EMA50). Stop 2 ATR, target 2R.
  2) bv (experimental): close above the 40-bar high, volume >= 3x the 20-bar average, green candle. Stop 2 ATR, target 3R. Long only.
-Management (all signals): TP1 = 0.5R (half off, stop moves to entry), TP2 = 1R. Follow-ups are threaded replies (TP1 hit / TP2 hit / Stopped), tracked in open.json.
+Management (all signals): TP1 = 0.5R (40% off, stop moves to entry), TP2 = 1R (30% off), TP3 = 2R (last 30%). Follow-ups are threaded replies (TP1 hit / TP2 hit / TP3 hit / Stopped), tracked in open.json.
 Env: TRACK_ONLY=1 to skip the scan and only check open signals. BOT_TOKEN, CHAT_ID (needed to send), DRY_RUN=1 to print only."""
 import json, os, re, sys, time, urllib.request, urllib.parse
 
@@ -111,7 +111,7 @@ def scan():
             out.append(dict(key=f"{s}|pre|{hh}", base=base, strat="pre", dir="pre", exp=False, entry=c["c"], level=hh, volx=c["v"] / vm))
         for strat, dr, tgt, exp in sigs:
             sg = 1 if dr == "long" else -1; risk = 2 * a[n]
-            out.append(dict(key=f"{s}|{strat}|{c['t']}", base=base, strat=strat, dir=dr, exp=exp, entry=c["c"], stop=c["c"] - sg * risk, tp1=c["c"] + sg * 0.5 * risk, tp2=c["c"] + sg * risk, ct=c["ct"], info=False, level=(ll if dr == "short" else hh), zlo=(c["c"] if sg == 1 else c["c"] - ZONE_R * risk), zhi=(c["c"] + ZONE_R * risk if sg == 1 else c["c"]), volx=c["v"] / vm if vm else 0, qv=float(t["quoteVolume"])))
+            out.append(dict(key=f"{s}|{strat}|{c['t']}", base=base, strat=strat, dir=dr, exp=exp, entry=c["c"], stop=c["c"] - sg * risk, tp1=c["c"] + sg * 0.5 * risk, tp2=c["c"] + sg * risk, tp3=c["c"] + sg * 2 * risk, ct=c["ct"], info=False, level=(ll if dr == "short" else hh), zlo=(c["c"] if sg == 1 else c["c"] - ZONE_R * risk), zhi=(c["c"] + ZONE_R * risk if sg == 1 else c["c"]), volx=c["v"] / vm if vm else 0, qv=float(t["quoteVolume"])))
     return out
 
 
@@ -136,7 +136,7 @@ def block(s):
     if s.get("info"):
         return f"{s['base']}/USDT | BEARISH (info only)\nClose: {fmt(s['entry'], s['entry'])}\n40-bar low: {fmt(s['level'], s['entry'])}\nSignal time: {sigtime(s['ct'])}"
     side = "LONG" if s["dir"] == "long" else "SHORT"
-    return f"{s['base']}/USDT | {side}\nEntry zone: {fmt(s['zlo'], s['entry'])} - {fmt(s['zhi'], s['entry'])}\nStop: {fmt(s['stop'], s['entry'])} | TP1: {fmt(s['tp1'], s['entry'])} | TP2: {fmt(s['tp2'], s['entry'])}\nAt TP1: close half, move stop to entry\nSignal time: {sigtime(s['ct'])}"
+    return f"{s['base']}/USDT | {side}\nEntry zone: {fmt(s['zlo'], s['entry'])} - {fmt(s['zhi'], s['entry'])}\nStop: {fmt(s['stop'], s['entry'])} | TP1: {fmt(s['tp1'], s['entry'])} | TP2: {fmt(s['tp2'], s['entry'])} | TP3: {fmt(s['tp3'], s['entry'])}\nClose 40% at TP1, 30% at TP2, 30% at TP3. After TP1, stop moves to entry.\nSignal time: {sigtime(s['ct'])}"
 
 
 def foot(s):
@@ -222,7 +222,7 @@ def track_events(o, hours):
             continue
         o["last_t"] = c["t"]
         if hit(o, c, o["stop"], "stop"):
-            if o["status"] == "tp1":
+            if o["status"] in ("tp1", "tp2"):
                 ev.append(("be", f"{o['base']}/USDT | Stopped at entry\nTime: {hhmm(c['t'])}\nEntry: {fmt(o['entry'], o['entry'])}"))
             else:
                 ev.append(("stop", f"{o['base']}/USDT | Stopped\nTime: {hhmm(c['t'])}\nStop: {fmt(o['stop'], o['entry'])}"))
@@ -232,6 +232,11 @@ def track_events(o, hours):
             ev.append(("tp1", f"{o['base']}/USDT | TP1 hit\nTime: {hhmm(c['t'])}\nStop moved to entry: {fmt(o['entry'], o['entry'])}"))
         if o["status"] == "tp1" and hit(o, c, o["tp2"], "tp"):
             ev.append(("tp2", f"{o['base']}/USDT | TP2 hit\nTime: {hhmm(c['t'])}"))
+            if not o.get("tp3"):
+                return ev, False
+            o["status"] = "tp2"
+        if o["status"] == "tp2" and hit(o, c, o["tp3"], "tp"):
+            ev.append(("tp3", f"{o['base']}/USDT | TP3 hit\nTime: {hhmm(c['t'])}"))
             return ev, False
     if hours and hours[-1]["ct"] >= o["ct"] + HOLD_H * 3600 * 1000:
         ev.append(("exit", f"{o['base']}/USDT | Closed\nTime limit reached ({HOLD_H // 24} days)\nPrice: {fmt(hours[-1]['c'])}"))
@@ -312,7 +317,7 @@ def main():
         if sg["dir"] != "pre" and not sg.get("info"):
             try:
                 op = json.load(open(OPEN)) if os.path.exists(OPEN) else []
-                op.append(dict(key=sg["key"], base=sg["base"], dir=sg["dir"], entry=sg["entry"], stop=sg["stop"], tp1=sg["tp1"], tp2=sg["tp2"], ct=sg["ct"], last_t=sg["ct"], status="open", msg_id=res["result"]["message_id"]))
+                op.append(dict(key=sg["key"], base=sg["base"], dir=sg["dir"], entry=sg["entry"], stop=sg["stop"], tp1=sg["tp1"], tp2=sg["tp2"], tp3=sg.get("tp3"), ct=sg["ct"], last_t=sg["ct"], status="open", msg_id=res["result"]["message_id"]))
                 json.dump(op, open(OPEN, "w"))
             except Exception as ex:
                 print("open.json failed:", repr(ex)[:100])
