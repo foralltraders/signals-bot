@@ -30,6 +30,8 @@ jobs:
           TRACK_ONLY: ${{ github.event.schedule == '17 * * * *' && '1' || '0' }}
           BOT_TOKEN: ${{ secrets.BOT_TOKEN }}
           CHAT_ID: ${{ secrets.CHAT_ID }}
+          PUSH_URL: ${{ secrets.PUSH_URL }}
+          PUSH_SECRET: ${{ secrets.PUSH_SECRET }}
           DRY_RUN: ${{ github.event.inputs.dry_run }}
         run: python signals.py
       - name: Save sent state
