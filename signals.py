@@ -148,6 +148,19 @@ def messages(sigs):
     return [(s, block(s)) for s in longs + shorts + pres]
 
 
+def push(text):
+    """Also DM the text to bot subscribers via the assistant worker. Never raises, never blocks the channel post."""
+    url, sec = os.environ.get("PUSH_URL"), os.environ.get("PUSH_SECRET")
+    if not url or not sec or os.environ.get("DRY_RUN") == "1":
+        return
+    try:
+        req = urllib.request.Request(url, data=json.dumps({"text": text}).encode(), headers={"Content-Type": "application/json", "x-push-secret": sec, "User-Agent": "fat-signals"})
+        with urllib.request.urlopen(req, timeout=25) as r:
+            print("push:", r.read().decode()[:120])
+    except Exception as e:
+        print("push failed:", repr(e)[:120])
+
+
 def send(text, reply_to=None):
     tok, chat = os.environ["BOT_TOKEN"], os.environ["CHAT_ID"]
     q = {"chat_id": chat, "text": text, "disable_web_page_preview": "true"}
@@ -157,7 +170,9 @@ def send(text, reply_to=None):
     for attempt in range(3):
         try:
             with urllib.request.urlopen(urllib.request.Request(f"https://api.telegram.org/bot{tok}/sendMessage", data=data), timeout=25) as r:
-                return json.load(r)
+                res = json.load(r)
+            push(text)
+            return res
         except urllib.error.HTTPError as e:
             print("Telegram error:", e.code, e.read().decode()[:300])
             raise SystemExit(1)
@@ -175,7 +190,9 @@ def send_photo(path, caption):
     req = urllib.request.Request(f"https://api.telegram.org/bot{tok}/sendPhoto", data=body, headers={"Content-Type": f"multipart/form-data; boundary={b}"})
     try:
         with urllib.request.urlopen(req, timeout=40) as r:
-            return json.load(r)
+            res = json.load(r)
+        push(caption)
+        return res
     except urllib.error.HTTPError as e:
         print("Telegram photo error:", e.code, e.read().decode()[:300])
         return None
