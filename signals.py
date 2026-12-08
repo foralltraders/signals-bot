@@ -2,7 +2,7 @@
 Rules (4h candles, top 100 USDT pairs by 24h volume, Binance public data):
  1) break40: close breaks the 40-bar high (or low) in the direction of the daily trend (EMA20/EMA50). Stop 2 ATR, target 2R.
  2) bv (experimental): close above the 40-bar high, volume >= 3x the 20-bar average, green candle. Stop 2 ATR, target 3R. Long only.
-Management (all signals): TP1 = 1R (half off, stop moves to entry), TP2 = 2R. Follow-ups are threaded replies (TP1 hit / TP2 hit / Stopped), tracked in open.json.
+Management (all signals): TP1 = 0.5R (half off, stop moves to entry), TP2 = 1R. Follow-ups are threaded replies (TP1 hit / TP2 hit / Stopped), tracked in open.json.
 Env: TRACK_ONLY=1 to skip the scan and only check open signals. BOT_TOKEN, CHAT_ID (needed to send), DRY_RUN=1 to print only."""
 import json, os, re, sys, time, urllib.request, urllib.parse
 
@@ -111,7 +111,7 @@ def scan():
             out.append(dict(key=f"{s}|pre|{hh}", base=base, strat="pre", dir="pre", exp=False, entry=c["c"], level=hh, volx=c["v"] / vm))
         for strat, dr, tgt, exp in sigs:
             sg = 1 if dr == "long" else -1; risk = 2 * a[n]
-            out.append(dict(key=f"{s}|{strat}|{c['t']}", base=base, strat=strat, dir=dr, exp=exp, entry=c["c"], stop=c["c"] - sg * risk, tp1=c["c"] + sg * risk, tp2=c["c"] + sg * 2 * risk, ct=c["ct"], info=False, level=(ll if dr == "short" else hh), zlo=(c["c"] if sg == 1 else c["c"] - ZONE_R * risk), zhi=(c["c"] + ZONE_R * risk if sg == 1 else c["c"]), volx=c["v"] / vm if vm else 0, qv=float(t["quoteVolume"])))
+            out.append(dict(key=f"{s}|{strat}|{c['t']}", base=base, strat=strat, dir=dr, exp=exp, entry=c["c"], stop=c["c"] - sg * risk, tp1=c["c"] + sg * 0.5 * risk, tp2=c["c"] + sg * risk, ct=c["ct"], info=False, level=(ll if dr == "short" else hh), zlo=(c["c"] if sg == 1 else c["c"] - ZONE_R * risk), zhi=(c["c"] + ZONE_R * risk if sg == 1 else c["c"]), volx=c["v"] / vm if vm else 0, qv=float(t["quoteVolume"])))
     return out
 
 
@@ -136,7 +136,7 @@ def block(s):
     if s.get("info"):
         return f"{s['base']}/USDT | BEARISH (info only)\nClose: {fmt(s['entry'], s['entry'])}\n40-bar low: {fmt(s['level'], s['entry'])}\nSignal time: {sigtime(s['ct'])}"
     side = "LONG" if s["dir"] == "long" else "SHORT"
-    return f"{s['base']}/USDT | {side}\nEntry zone: {fmt(s['zlo'], s['entry'])} - {fmt(s['zhi'], s['entry'])}\nStop: {fmt(s['stop'], s['entry'])} | TP1: {fmt(s['tp1'], s['entry'])} | TP2: {fmt(s['tp2'], s['entry'])}\nSignal time: {sigtime(s['ct'])}"
+    return f"{s['base']}/USDT | {side}\nEntry zone: {fmt(s['zlo'], s['entry'])} - {fmt(s['zhi'], s['entry'])}\nStop: {fmt(s['stop'], s['entry'])} | TP1: {fmt(s['tp1'], s['entry'])} | TP2: {fmt(s['tp2'], s['entry'])}\nAt TP1: close half, move stop to entry\nSignal time: {sigtime(s['ct'])}"
 
 
 def foot(s):
