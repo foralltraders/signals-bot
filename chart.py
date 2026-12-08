@@ -76,8 +76,11 @@ def make_chart(s, cs, path, bars=70):
         ax.set_ylim(lo - pad, hi + pad)
     else:
         ax.axhline(ent, color=ecol, lw=1.6, path_effects=_glow(1.6, ecol))
-        ax.axhspan(s["zlo"], s["zhi"], color=ecol, alpha=0.18, zorder=1)
-        ax.text(n + 0.3, s["zhi"] if long_ else s["zlo"], f" ENTRY ZONE\n {_f(s['zlo'], ent)} - {_f(s['zhi'], ent)}", color=ecol, fontsize=9, fontweight="bold", va="bottom" if long_ else "top", path_effects=[pe.withStroke(linewidth=3, foreground="#060b16")])
+        if s.get("lim"):
+            ax.text(n + 0.3, ent, f" LIMIT ORDER\n {_f(ent, ent)}", color=ecol, fontsize=9, fontweight="bold", va="top" if long_ else "bottom", path_effects=[pe.withStroke(linewidth=3, foreground="#060b16")])
+        else:
+            ax.axhspan(s["zlo"], s["zhi"], color=ecol, alpha=0.18, zorder=1)
+            ax.text(n + 0.3, s["zhi"] if long_ else s["zlo"], f" ENTRY ZONE\n {_f(s['zlo'], ent)} - {_f(s['zhi'], ent)}", color=ecol, fontsize=9, fontweight="bold", va="bottom" if long_ else "top", path_effects=[pe.withStroke(linewidth=3, foreground="#060b16")])
         ax.text(n + 0.3, s["stop"], f" STOP {_f(s['stop'], ent)}", color="#ff8a95", fontsize=8, va="center")
         ax.text(n + 0.3, s["tp1"], f" TP1 {_f(s['tp1'], ent)}", color="#6ee7a0", fontsize=8, va="center")
         ax.text(n + 0.3, s["tp2"], f" TP2 {_f(s['tp2'], ent)}", color="#6ee7a0", fontsize=8, va="center")
