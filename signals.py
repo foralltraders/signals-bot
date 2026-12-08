@@ -16,7 +16,7 @@ N_COINS = 100
 STATE = "sent.json"
 OPEN = "open.json"
 HOLD_H = 96
-MAX_SHORTS = 3
+MAX_SHORTS = 1000
 ZONE_R = 0.25   # entry zone depth in R (R = 1.5 ATR; top of the zone is half way to TP1); signal is skipped if price is beyond the zone or more than 0.5R the other way
 LIMIT_MODE = True   # True = break40 signals are limit orders at the broken level (set live only on Joseph's OK)
 ENTRY_LIM_H = 24   # limit orders (break40): hours the limit stays open before it is cancelled
