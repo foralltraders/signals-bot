@@ -17,7 +17,8 @@ STATE = "sent.json"
 OPEN = "open.json"
 HOLD_H = 96
 MAX_SHORTS = 3
-ZONE_R = 0.25   # entry zone depth in R (R = 1.5 ATR); signal is skipped if price is beyond the zone or more than 0.5R the other way
+ZONE_R = 0.5    # entry zone depth in R (R = 1.5 ATR); signal is skipped if price is beyond the zone or more than 0.5R the other way
+ENTRY_H = 4     # hours after the signal candle closes until the entry window is closed (Expired follow-up)
 BACK_R = 0.5
 
 
@@ -136,7 +137,7 @@ def block(s):
     if s.get("info"):
         return f"{s['base']}/USDT | BEARISH (info only)\nClose: {fmt(s['entry'], s['entry'])}\n40-bar low: {fmt(s['level'], s['entry'])}\nSignal time: {sigtime(s['ct'])}"
     side = "LONG" if s["dir"] == "long" else "SHORT"
-    return f"{s['base']}/USDT | {side}\nEntry zone: {fmt(s['zlo'], s['entry'])} - {fmt(s['zhi'], s['entry'])}\nStop: {fmt(s['stop'], s['entry'])} | TP1: {fmt(s['tp1'], s['entry'])} | TP2: {fmt(s['tp2'], s['entry'])} | TP3: {fmt(s['tp3'], s['entry'])}\nClose 40% at TP1, 30% at TP2, 30% at TP3. After TP1, stop moves to entry.\nSignal time: {sigtime(s['ct'])}"
+    return f"{s['base']}/USDT | {side}\nEntry zone: {fmt(s['zlo'], s['entry'])} - {fmt(s['zhi'], s['entry'])}\nDo not enter beyond {fmt(s['zhi'] if s['dir'] == 'long' else s['zlo'], s['entry'])}.\nStop: {fmt(s['stop'], s['entry'])} | TP1: {fmt(s['tp1'], s['entry'])} | TP2: {fmt(s['tp2'], s['entry'])} | TP3: {fmt(s['tp3'], s['entry'])}\nClose 40% at TP1, 30% at TP2, 30% at TP3. After TP1, stop moves to entry.\nSignal time: {sigtime(s['ct'])}"
 
 
 def foot(s):
@@ -246,6 +247,9 @@ def track_events(o, hours):
         if o["status"] == "tp2" and hit(o, c, o["tp3"], "tp"):
             ev.append(("tp3", f"{o['base']}/USDT | TP3 hit\nTime: {hhmm(c['t'])}"))
             return ev, False
+    if o.get("xw") and o["status"] == "open" and not o.get("expired") and hours and hours[-1]["ct"] >= o["ct"] + ENTRY_H * 3600 * 1000:
+        o["expired"] = True
+        ev.append(("expired", f"{o['base']}/USDT | Expired\nEntry window closed. Do not enter this signal now.\nStill tracked for stop and targets."))
     if hours and hours[-1]["ct"] >= o["ct"] + HOLD_H * 3600 * 1000:
         ev.append(("exit", f"{o['base']}/USDT | Closed\nTime limit reached ({HOLD_H // 24} days)\nPrice: {fmt(hours[-1]['c'])}"))
         return ev, False
@@ -325,7 +329,7 @@ def main():
         if sg["dir"] != "pre" and not sg.get("info"):
             try:
                 op = json.load(open(OPEN)) if os.path.exists(OPEN) else []
-                op.append(dict(key=sg["key"], base=sg["base"], dir=sg["dir"], entry=sg["entry"], stop=sg["stop"], tp1=sg["tp1"], tp2=sg["tp2"], tp3=sg.get("tp3"), ct=sg["ct"], last_t=sg["ct"], status="open", msg_id=res["result"]["message_id"]))
+                op.append(dict(key=sg["key"], base=sg["base"], dir=sg["dir"], entry=sg["entry"], stop=sg["stop"], tp1=sg["tp1"], tp2=sg["tp2"], tp3=sg.get("tp3"), xw=True, ct=sg["ct"], last_t=sg["ct"], status="open", msg_id=res["result"]["message_id"]))
                 json.dump(op, open(OPEN, "w"))
             except Exception as ex:
                 print("open.json failed:", repr(ex)[:100])
