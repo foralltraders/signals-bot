@@ -17,7 +17,7 @@ STATE = "sent.json"
 OPEN = "open.json"
 HOLD_H = 96
 MAX_SHORTS = 3
-ZONE_R = 0.5    # entry zone depth in R (R = 1.5 ATR); signal is skipped if price is beyond the zone or more than 0.5R the other way
+ZONE_R = 0.25   # entry zone depth in R (R = 1.5 ATR; top of the zone is half way to TP1); signal is skipped if price is beyond the zone or more than 0.5R the other way
 ENTRY_H = 4     # hours after the signal candle closes until the entry window is closed (Expired follow-up)
 BACK_R = 0.5
 
