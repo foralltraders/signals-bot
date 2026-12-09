@@ -36,10 +36,66 @@ def get(path):
     raise err
 
 
+OKX_API = "https://www.okx.com/api/v5"
+USE_OKX = os.environ.get("USE_OKX", "1") == "1"   # futures prices (OKX USDT swaps); falls back to Binance spot if OKX is unreachable
+VOL_FLOOR = float(os.environ.get("VOL_FLOOR", "5000000"))   # min 24h quote volume (USDT) for a new signal
+OKX_SYMS = None   # BASEUSDT -> OKX instId, loaded once
+OKX_BAR = {"4h": ("4H", 14400000), "1h": ("1H", 3600000), "1d": ("1Dutc", 86400000)}
+
+
+def okx_get(path):
+    err = None
+    for i in range(4):
+        try:
+            req = urllib.request.Request(OKX_API + path, headers={"User-Agent": "Mozilla/5.0 signals-bot"})
+            with urllib.request.urlopen(req, timeout=25) as r:
+                j = json.load(r)
+            if j.get("code") == "0":
+                return j["data"]
+            err = Exception("okx code " + str(j.get("code")))
+        except Exception as e:
+            err = e
+        time.sleep(1.5 + i)
+    raise err
+
+
+def okx_syms():
+    global OKX_SYMS, USE_OKX
+    if OKX_SYMS is None:
+        OKX_SYMS = {}
+        if USE_OKX:
+            try:
+                ins = okx_get("/public/instruments?instType=SWAP")
+                OKX_SYMS = {i["instId"].split("-")[0] + "USDT": i["instId"] for i in ins if i.get("settleCcy") == "USDT" and i.get("state") == "live"}
+            except Exception as e:
+                print("OKX unavailable, using Binance spot:", repr(e)[:80], file=sys.stderr)
+        if not OKX_SYMS:
+            USE_OKX = False
+    return OKX_SYMS
+
+
 def candles(sym, itv, limit):
-    rows = get(f"/klines?symbol={sym}&interval={itv}&limit={limit}")
     now = time.time() * 1000
-    return [dict(t=r[0], o=float(r[1]), h=float(r[2]), l=float(r[3]), c=float(r[4]), v=float(r[5]), ct=r[6]) for r in rows if r[6] < now]
+    if USE_OKX and sym in okx_syms():
+        try:
+            bar, ms = OKX_BAR[itv]
+            rows = okx_get(f"/market/candles?instId={OKX_SYMS[sym]}&bar={bar}&limit={min(limit, 300)}")
+            out = [dict(t=int(r[0]), o=float(r[1]), h=float(r[2]), l=float(r[3]), c=float(r[4]), v=float(r[6]), qv=float(r[7]), ct=int(r[0]) + ms - 1) for r in reversed(rows) if r[8] == "1"]
+            return [x for x in out if x["ct"] < now]
+        except Exception as e:
+            print("okx candles failed", sym, repr(e)[:80], file=sys.stderr)
+    rows = get(f"/klines?symbol={sym}&interval={itv}&limit={limit}")
+    return [dict(t=r[0], o=float(r[1]), h=float(r[2]), l=float(r[3]), c=float(r[4]), v=float(r[5]), qv=float(r[7]), ct=r[6]) for r in rows if r[6] < now]
+
+
+def last_price(base):
+    sym = base + "USDT"
+    if USE_OKX and sym in okx_syms():
+        try:
+            return float(okx_get(f"/market/ticker?instId={OKX_SYMS[sym]}")[0]["last"])
+        except Exception as e:
+            print("okx price failed", sym, repr(e)[:80], file=sys.stderr)
+    return float(get(f"/ticker/price?symbol={sym}")["price"])
 
 
 def ema(v, n):
@@ -83,12 +139,59 @@ def fmt(p, ref=None):
     return f"{p:.8f}" if ref is not None else f"{p:.8f}".rstrip("0")
 
 
-def scan(backs=(0,)):
+BIN_FUT = None
+
+
+def bin_futures():
+    """Symbols that trade on Binance USDT-M futures (from the public data archive listing). Empty set if the listing fails."""
+    global BIN_FUT
+    if BIN_FUT is None:
+        BIN_FUT = set(); marker = ""
+        try:
+            while True:
+                url = "https://s3-ap-northeast-1.amazonaws.com/data.binance.vision?delimiter=/&prefix=data/futures/um/daily/klines/&max-keys=1000" + marker
+                with urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0 signals-bot"}), timeout=25) as r:
+                    x = r.read().decode()
+                BIN_FUT |= set(re.findall(r"<Prefix>data/futures/um/daily/klines/([A-Z0-9]+USDT)/</Prefix>", x))
+                m = re.search(r"<NextMarker>([^<]+)", x)
+                if "<IsTruncated>true" in x and m:
+                    marker = "&marker=" + m.group(1)
+                else:
+                    break
+        except Exception as e:
+            print("binance futures list failed:", repr(e)[:80], file=sys.stderr); BIN_FUT = set()
+    return BIN_FUT
+
+
+def universe():
+    """List of dicts {symbol, quoteVolume}. OKX USDT swaps with a loose volume pre-filter; Binance spot top-N as fallback."""
+    ok = lambda x: not BAD.search(x) and not STABLE.search(x) and not TOKENIZED.search(x) and not STOCKB.search(x) and ASCII_ONLY.search(x)
+    if USE_OKX and okx_syms():
+        try:
+            tk = okx_get("/market/tickers?instType=SWAP")
+            out = []
+            for t in tk:
+                sym = t["instId"].split("-")[0] + "USDT"
+                if t["instId"] == okx_syms().get(sym) and ok(sym) and sym in bin_futures():
+                    qv = float(t.get("volCcy24h") or 0) * float(t.get("last") or 0)
+                    if qv >= 0.5 * VOL_FLOOR:
+                        out.append(dict(symbol=sym, quoteVolume=qv))
+            if len(out) >= 50:
+                out.sort(key=lambda t: -t["quoteVolume"])
+                return out
+        except Exception as e:
+            print("okx tickers failed, using Binance spot:", repr(e)[:80], file=sys.stderr)
+        globals()["USE_OKX"] = False
     tick = get("/ticker/24hr")
-    syms = [t for t in tick if t["symbol"].endswith("USDT") and not BAD.search(t["symbol"]) and not STABLE.search(t["symbol"]) and not TOKENIZED.search(t["symbol"]) and not STOCKB.search(t["symbol"]) and ASCII_ONLY.search(t["symbol"])]
+    syms = [t for t in tick if t["symbol"].endswith("USDT") and ok(t["symbol"])]
     syms.sort(key=lambda t: -float(t["quoteVolume"]))
+    return syms[:N_COINS]
+
+
+def scan(backs=(0,)):
+    syms = universe()
     out = []
-    for t in syms[:N_COINS]:
+    for t in syms:
         s = t["symbol"]
         try:
             c4f = candles(s, "4h", 200); d = candles(s, "1d", 200)
@@ -107,6 +210,9 @@ def scan(backs=(0,)):
             hhp = max(x["h"] for x in c4[n - 41:n - 1]); llp = min(x["l"] for x in c4[n - 41:n - 1])
             tr = trend_at(d, c["ct"])
             vm = sum(x["v"] for x in c4[n - 20:n]) / 20
+            v24 = sum(x["qv"] for x in c4[n - 5:n + 1])
+            if v24 < VOL_FLOOR:
+                continue
             base = s[:-4]
             sigs = []
             if c["c"] > hh and c4[n - 1]["c"] <= hhp and tr == 1:
@@ -120,7 +226,7 @@ def scan(backs=(0,)):
             for strat, dr, tgt, exp in sigs:
                 sg = 1 if dr == "long" else -1; risk = 1.5 * a[n]
                 lim = strat == "break40" and (LIMIT_MODE or bool(TEST_CHAT)); E = (hh if sg == 1 else ll) if lim else c["c"]; ZR = 0 if lim else ZONE_R
-                out.append(dict(key=f"{s}|{strat}|{c['t']}", base=base, strat=strat, dir=dr, exp=exp, entry=E, stop=E - sg * risk, tp1=E + sg * 0.5 * risk, tp2=E + sg * risk, tp3=E + sg * 2 * risk, lim=lim, ct=c["ct"], info=False, level=(ll if dr == "short" else hh), zlo=(E if sg == 1 else E - ZR * risk), zhi=(E + ZR * risk if sg == 1 else E), volx=c["v"] / vm if vm else 0, qv=float(t["quoteVolume"])))
+                out.append(dict(key=f"{s}|{strat}|{c['t']}", base=base, strat=strat, dir=dr, exp=exp, entry=E, stop=E - sg * risk, tp1=E + sg * 0.5 * risk, tp2=E + sg * risk, tp3=E + sg * 2 * risk, lim=lim, ct=c["ct"], info=False, level=(ll if dr == "short" else hh), zlo=(E if sg == 1 else E - ZR * risk), zhi=(E + ZR * risk if sg == 1 else E), volx=c["v"] / vm if vm else 0, qv=v24))
     return out
 
 
@@ -131,7 +237,7 @@ def sigtime(ct):
 def still_valid(s):
     """True if the live price is still inside the entry zone (or up to BACK_R of risk on the better side). Fails closed on a price error."""
     try:
-        p = float(get(f"/ticker/price?symbol={s['base']}USDT")["price"])
+        p = last_price(s['base'])
     except Exception as e:
         print("price check failed", s["base"], repr(e)[:80]); return False, None
     if s.get("lim"):
