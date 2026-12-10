@@ -1,1 +1,1 @@
-[{"key": "JSTUSDT|CARTHAGE15|1796790600000", "base": "JST", "tag": "CARTHAGE15", "dir": "long", "entry": 0.14707, "stop": 0.14309302208002145, "tp1": 0.15104697791997856, "tp2": 0.1550239558399571, "ct": 1796791499999, "last_t": 1796880600000, "status": "open", "msg_id": 242}]
+[{"key": "LTCUSDT|CARTHAGE1|1796882400000", "base": "LTC", "tag": "CARTHAGE1", "dir": "short", "entry": 36.32, "stop": 37.8500169085613, "tp1": 34.8672, "tp2": 33.4144, "ct": 1796885999999, "last_t": 1796885999999, "status": "open", "msg_id": 268}]
