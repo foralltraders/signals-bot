@@ -191,8 +191,8 @@ def bin_spot():
     return SPOT
 
 
-def is_crypto(sym):
-    """Crypto check, source-grounded: OKX's own instrument category (1 = crypto; 3 = equity/ETF perp, 4 = commodity perp) when the symbol has an OKX swap - this catches any future non-crypto listing without a ticker list. Otherwise the Binance spot listing (crypto-only by construction) covers spot-tracked symbols. NONCRYPTO is only a backstop. Fails open on data errors."""
+def classify(sym):
+    """True = verified crypto, False = verified non-crypto, None = unknown (classification data unavailable). Publication requires True. Sources: OKX's own instrument category (1 = crypto; 3 = equity/ETF perp, 4 = commodity perp) when the symbol has an OKX swap - catches any future non-crypto listing without a ticker list; otherwise the Binance spot listing (crypto-only by construction) covers spot-tracked symbols. NONCRYPTO is only a deterministic backstop."""
     if NONCRYPTO.search(sym):
         return False
     okx_syms()   # loads the OKX maps once; empty on failure
@@ -201,7 +201,9 @@ def is_crypto(sym):
         if cat:
             return cat == "1"
     sp = bin_spot()
-    return sp is None or sym in sp
+    if sp is None:
+        return None
+    return sym in sp
 
 
 def universe():
@@ -213,7 +215,7 @@ def universe():
             out = []
             for t in tk:
                 sym = t["instId"].split("-")[0] + "USDT"
-                if t["instId"] == okx_syms().get(sym) and ok(sym) and sym in bin_futures() and is_crypto(sym):
+                if t["instId"] == okx_syms().get(sym) and ok(sym) and sym in bin_futures() and classify(sym) is True:
                     qv = float(t.get("volCcy24h") or 0) * float(t.get("last") or 0)
                     if qv >= 0.5 * VOL_FLOOR:
                         out.append(dict(symbol=sym, quoteVolume=qv))
@@ -440,8 +442,9 @@ def track(dry):
             print(f"[{o['base']}] {kind}: {text!r}")
             if dry:
                 continue
-            if not is_crypto(o["base"] + "USDT"):
-                print(f"[{o['base']}] not crypto - follow-up not published (state still updated)")
+            cl = classify(o["base"] + "USDT")
+            if cl is not True:
+                print(f"[{o['base']}] {'verified non-crypto' if cl is False else 'classification unknown'} - follow-up not published (state still updated)")
                 continue
             send(text, o.get("msg_id"))
             time.sleep(2)
@@ -484,14 +487,17 @@ def main():
     sigs = scan()
     print(f"signals found: {len(sigs)}; already sent: {len(sent)}")
     new = [s for s in sigs if s["key"] not in sent]
-    nc = [s for s in new if not is_crypto(s["base"] + "USDT")]
+    cls = {s["key"]: classify(s["base"] + "USDT") for s in new}
+    nc = [s for s in new if cls[s["key"]] is False]
     for s in nc:
         print(f"SKIP not crypto {s['base']}")
         sent.append(s["key"])
     if nc and os.environ.get("DRY_RUN") != "1":
         json.dump(sent[-500:], open(STATE, "w"))
-    if nc:
-        new = [s for s in new if is_crypto(s["base"] + "USDT")]
+    for s in new:
+        if cls[s["key"]] is None:
+            print(f"HOLD {s['base']}: classification unknown - not sent, not marked sent (re-evaluated next scan)")
+    new = [s for s in new if cls[s["key"]] is True]
     # Short risk control (Joseph, Dec 7): max MAX_SHORTS new shorts per scan batch (top by 24h volume).
     shorts = sorted([s for s in new if s["dir"] == "short"], key=lambda s: -s.get("qv", 0))
     if shorts:
