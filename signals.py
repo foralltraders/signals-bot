@@ -298,7 +298,7 @@ def block(s):
     side = "LONG" if s["dir"] == "long" else "SHORT"
     if s.get("lim"):
         return f"Break v2 | {s['base']}/USDT | {side}\nLimit order at {fmt(s['entry'], s['entry'])}. Cancel if not filled within {ENTRY_LIM_H}h.\nStop: {fmt(s['stop'], s['entry'])} | TP1: {fmt(s['tp1'], s['entry'])} | TP2: {fmt(s['tp2'], s['entry'])} | TP3: {fmt(s['tp3'], s['entry'])}\nClose 40% at TP1, 30% at TP2, 30% at TP3. After TP1, stop moves to entry.\nSignal time: {sigtime(s['ct'])}"
-    return f"{s['base']}/USDT | {side}\nEntry zone: {fmt(s['zlo'], s['entry'])} - {fmt(s['zhi'], s['entry'])}\nDo not enter beyond {fmt(s['zhi'] if s['dir'] == 'long' else s['zlo'], s['entry'])}.\nStop: {fmt(s['stop'], s['entry'])} | TP1: {fmt(s['tp1'], s['entry'])} | TP2: {fmt(s['tp2'], s['entry'])} | TP3: {fmt(s['tp3'], s['entry'])}\nClose 40% at TP1, 30% at TP2, 30% at TP3. After TP1, stop moves to entry.\nSignal time: {sigtime(s['ct'])}"
+    return f"BV | {s['base']}/USDT | {side}\nEntry zone: {fmt(s['zlo'], s['entry'])} - {fmt(s['zhi'], s['entry'])}\nDo not enter beyond {fmt(s['zhi'] if s['dir'] == 'long' else s['zlo'], s['entry'])}.\nStop: {fmt(s['stop'], s['entry'])} | TP1: {fmt(s['tp1'], s['entry'])} | TP2: {fmt(s['tp2'], s['entry'])} | TP3: {fmt(s['tp3'], s['entry'])}\nClose 40% at TP1, 30% at TP2, 30% at TP3. After TP1, stop moves to entry.\nSignal time: {sigtime(s['ct'])}"
 
 
 def foot(s):
