@@ -215,7 +215,7 @@ def universe():
             out = []
             for t in tk:
                 sym = t["instId"].split("-")[0] + "USDT"
-                if t["instId"] == okx_syms().get(sym) and ok(sym) and sym in bin_futures() and classify(sym) is True:
+                if t["instId"] == okx_syms().get(sym) and ok(sym) and sym in bin_futures() and classify(sym) is not None:
                     qv = float(t.get("volCcy24h") or 0) * float(t.get("last") or 0)
                     if qv >= 0.5 * VOL_FLOOR:
                         out.append(dict(symbol=sym, quoteVolume=qv))
@@ -264,7 +264,8 @@ def scan(backs=(0,)):
                 sigs.append(("break40", "short", 2, False))
             if vm > 0 and c["c"] > hh and c["v"] >= 3 * vm and c["c"] > c["o"]:
                 sigs.append(("bv", "long", 3, True))
-            # WATCH ("pre") alerts disabled (Joseph: no WATCH alerts).
+            if tr == 1 and c["c"] <= hh and hh - c["c"] <= 0.5 * a[n] and vm > 0 and c["v"] > 1.2 * vm:
+                out.append(dict(key=f"{s}|pre|{hh}", base=base, strat="pre", dir="pre", exp=False, entry=c["c"], level=hh, volx=c["v"] / vm))
             for strat, dr, tgt, exp in sigs:
                 sg = 1 if dr == "long" else -1; risk = 1.5 * a[n]
                 lim = strat == "break40" and (LIMIT_MODE or bool(TEST_CHAT)); E = (hh if sg == 1 else ll) if lim else c["c"]; ZR = 0 if lim else ZONE_R
@@ -442,9 +443,8 @@ def track(dry):
             print(f"[{o['base']}] {kind}: {text!r}")
             if dry:
                 continue
-            cl = classify(o["base"] + "USDT")
-            if cl is not True:
-                print(f"[{o['base']}] {'verified non-crypto' if cl is False else 'classification unknown'} - follow-up not published (state still updated)")
+            if classify(o["base"] + "USDT") is None:
+                print(f"[{o['base']}] classification unknown - follow-up not published (state still updated)")
                 continue
             send(text, o.get("msg_id"))
             time.sleep(2)
@@ -488,16 +488,13 @@ def main():
     print(f"signals found: {len(sigs)}; already sent: {len(sent)}")
     new = [s for s in sigs if s["key"] not in sent]
     cls = {s["key"]: classify(s["base"] + "USDT") for s in new}
-    nc = [s for s in new if cls[s["key"]] is False]
-    for s in nc:
-        print(f"SKIP not crypto {s['base']}")
-        sent.append(s["key"])
-    if nc and os.environ.get("DRY_RUN") != "1":
-        json.dump(sent[-500:], open(STATE, "w"))
     for s in new:
-        if cls[s["key"]] is None:
+        k = cls[s["key"]]
+        if k is None:
             print(f"HOLD {s['base']}: classification unknown - not sent, not marked sent (re-evaluated next scan)")
-    new = [s for s in new if cls[s["key"]] is True]
+        elif k is False:
+            print(f"class: non-crypto {s['base']}")
+    new = [s for s in new if cls[s["key"]] is not None]
     # Short risk control (Joseph, Dec 7): max MAX_SHORTS new shorts per scan batch (top by 24h volume).
     shorts = sorted([s for s in new if s["dir"] == "short"], key=lambda s: -s.get("qv", 0))
     if shorts:
