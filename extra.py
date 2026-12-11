@@ -291,7 +291,8 @@ def sigtime(ct):
 def block(s):
     side = "LONG" if s["dir"] == "long" else "SHORT"; e = s["entry"]
     y = s["zhi"] if s["dir"] == "long" else s["zlo"]
-    return (f"{s['base']}/USDT | {side}\nEntry zone: {fmt(s['zlo'], e)} - {fmt(s['zhi'], e)}\nDo not enter beyond {fmt(y, e)}.\n"
+    lbl = {"BYRSA": "BRS", "CARTHAGE15": "CRT15", "CARTHAGE1": "CRT1H"}[s["tag"]]
+    return (f"{lbl} | {s['base']}/USDT | {side}\nEntry zone: {fmt(s['zlo'], e)} - {fmt(s['zhi'], e)}\nDo not enter beyond {fmt(y, e)}.\n"
             f"Stop: {fmt(s['stop'], e)} | TP1: {fmt(s['tp1'], e)} | TP2: {fmt(s['tp2'], e)}\nClose half at TP1, stop moves to entry, rest at TP2.\nSignal time: {sigtime(s['ct'])}")
 
 
