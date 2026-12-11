@@ -40,6 +40,7 @@ OKX_API = "https://www.okx.com/api/v5"
 USE_OKX = os.environ.get("USE_OKX", "1") == "1"   # futures prices (OKX USDT swaps); falls back to Binance spot if OKX is unreachable
 VOL_FLOOR = float(os.environ.get("VOL_FLOOR", "5000000"))   # min 24h quote volume (USDT) for a new signal
 OKX_SYMS = None   # BASEUSDT -> OKX instId, loaded once
+OKX_CAT = None   # BASEUSDT -> OKX instCategory ("1" crypto, "3" equity/ETF perp, "4" commodity perp)
 OKX_BAR = {"4h": ("4H", 14400000), "1h": ("1H", 3600000), "1d": ("1Dutc", 86400000)}
 
 
@@ -60,13 +61,14 @@ def okx_get(path):
 
 
 def okx_syms():
-    global OKX_SYMS, USE_OKX
+    global OKX_SYMS, OKX_CAT, USE_OKX
     if OKX_SYMS is None:
         OKX_SYMS = {}
         if USE_OKX:
             try:
                 ins = okx_get("/public/instruments?instType=SWAP")
                 OKX_SYMS = {i["instId"].split("-")[0] + "USDT": i["instId"] for i in ins if i.get("settleCcy") == "USDT" and i.get("state") == "live"}
+                OKX_CAT = {i["instId"].split("-")[0] + "USDT": i.get("instCategory", "") for i in ins if i.get("settleCcy") == "USDT" and i.get("state") == "live"}
             except Exception as e:
                 print("OKX unavailable, using Binance spot:", repr(e)[:80], file=sys.stderr)
         if not OKX_SYMS:
@@ -163,6 +165,45 @@ def bin_futures():
     return BIN_FUT
 
 
+SPOT = None
+NONCRYPTO = re.compile(r"^(SPY|QQQ|TQQQ|SQQQ|GOOGL|GOOG|TSM|AMD|INTC|NBIS|SNDK|XAG|XAU|KORU|CL|SHELL|UVXY|EWY|SAMSUNG|NVDA|TSLA|AAPL|MSTR|MSFT|AMZN|META|COIN|HOOD|CRCL|PLTR|GOLD|SLV|USO)USDT$")   # known equity/commodity perp underlyings (backstop only)
+
+
+def bin_spot():
+    """Symbols on Binance SPOT (public archive listing). Crypto-only by construction: equity/commodity perps are never spot-listed. Returns None if the listing fails."""
+    global SPOT
+    if SPOT is None:
+        out = set(); marker = ""
+        try:
+            while True:
+                url = "https://s3-ap-northeast-1.amazonaws.com/data.binance.vision?delimiter=/&prefix=data/spot/daily/klines/&max-keys=1000" + marker
+                with urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0 signals-bot"}), timeout=25) as r:
+                    x = r.read().decode()
+                out |= set(re.findall(r"<Prefix>data/spot/daily/klines/([A-Z0-9]+USDT)/</Prefix>", x))
+                m = re.search(r"<NextMarker>([^<]+)", x)
+                if "<IsTruncated>true" in x and m:
+                    marker = "&marker=" + m.group(1)
+                else:
+                    break
+        except Exception as e:
+            print("binance spot list failed:", repr(e)[:80], file=sys.stderr); return None
+        SPOT = out
+    return SPOT
+
+
+def is_crypto(sym):
+    """Crypto check, source-grounded: OKX's own instrument category (1 = crypto; 3 = equity/ETF perp, 4 = commodity perp) when the symbol has an OKX swap - this catches any future non-crypto listing without a ticker list. Otherwise the Binance spot listing (crypto-only by construction) covers spot-tracked symbols. NONCRYPTO is only a backstop. Fails open on data errors."""
+    if NONCRYPTO.search(sym):
+        return False
+    okx_syms()   # loads the OKX maps once; empty on failure
+    if OKX_CAT:
+        cat = OKX_CAT.get(sym)
+        if cat:
+            return cat == "1"
+    sp = bin_spot()
+    return sp is None or sym in sp
+
+
 def universe():
     """List of dicts {symbol, quoteVolume}. OKX USDT swaps with a loose volume pre-filter; Binance spot top-N as fallback."""
     ok = lambda x: not BAD.search(x) and not STABLE.search(x) and not TOKENIZED.search(x) and not STOCKB.search(x) and ASCII_ONLY.search(x)
@@ -172,7 +213,7 @@ def universe():
             out = []
             for t in tk:
                 sym = t["instId"].split("-")[0] + "USDT"
-                if t["instId"] == okx_syms().get(sym) and ok(sym) and sym in bin_futures():
+                if t["instId"] == okx_syms().get(sym) and ok(sym) and sym in bin_futures() and is_crypto(sym):
                     qv = float(t.get("volCcy24h") or 0) * float(t.get("last") or 0)
                     if qv >= 0.5 * VOL_FLOOR:
                         out.append(dict(symbol=sym, quoteVolume=qv))
@@ -221,8 +262,7 @@ def scan(backs=(0,)):
                 sigs.append(("break40", "short", 2, False))
             if vm > 0 and c["c"] > hh and c["v"] >= 3 * vm and c["c"] > c["o"]:
                 sigs.append(("bv", "long", 3, True))
-            if tr == 1 and c["c"] <= hh and hh - c["c"] <= 0.5 * a[n] and vm > 0 and c["v"] > 1.2 * vm:
-                out.append(dict(key=f"{s}|pre|{hh}", base=base, strat="pre", dir="pre", exp=False, entry=c["c"], level=hh, volx=c["v"] / vm))
+            # WATCH ("pre") alerts disabled (Joseph: no WATCH alerts).
             for strat, dr, tgt, exp in sigs:
                 sg = 1 if dr == "long" else -1; risk = 1.5 * a[n]
                 lim = strat == "break40" and (LIMIT_MODE or bool(TEST_CHAT)); E = (hh if sg == 1 else ll) if lim else c["c"]; ZR = 0 if lim else ZONE_R
@@ -400,6 +440,9 @@ def track(dry):
             print(f"[{o['base']}] {kind}: {text!r}")
             if dry:
                 continue
+            if not is_crypto(o["base"] + "USDT"):
+                print(f"[{o['base']}] not crypto - follow-up not published (state still updated)")
+                continue
             send(text, o.get("msg_id"))
             time.sleep(2)
         if not alive:
@@ -441,6 +484,14 @@ def main():
     sigs = scan()
     print(f"signals found: {len(sigs)}; already sent: {len(sent)}")
     new = [s for s in sigs if s["key"] not in sent]
+    nc = [s for s in new if not is_crypto(s["base"] + "USDT")]
+    for s in nc:
+        print(f"SKIP not crypto {s['base']}")
+        sent.append(s["key"])
+    if nc and os.environ.get("DRY_RUN") != "1":
+        json.dump(sent[-500:], open(STATE, "w"))
+    if nc:
+        new = [s for s in new if is_crypto(s["base"] + "USDT")]
     # Short risk control (Joseph, Dec 7): max MAX_SHORTS new shorts per scan batch (top by 24h volume).
     shorts = sorted([s for s in new if s["dir"] == "short"], key=lambda s: -s.get("qv", 0))
     if shorts:
